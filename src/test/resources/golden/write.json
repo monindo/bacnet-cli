@@ -1,0 +1,19 @@
+{
+  "schema": "bacnet-cli/write/1",
+  "dryRun": false,
+  "sent": true,
+  "changes": [
+    {
+      "device": 6001,
+      "address": {
+        "link": "01"
+      },
+      "object": "analog-output,1",
+      "property": "present-value",
+      "index": null,
+      "priority": 8,
+      "before": {"type":"real","value":0.0},
+      "value": {"type":"real","value":42.0}
+    }
+  ]
+}

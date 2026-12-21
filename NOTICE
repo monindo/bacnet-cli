@@ -1,0 +1,22 @@
+bacnet-cli (com.monindo.protocol:bacnet-cli)
+Copyright (C) 2026 Arnaud Rolly
+Licensed under the GNU Affero General Public License, version 3 only (see LICENSE).
+
+At runtime the CLI requires bacnet-java-client and bacnet-java-server (com.monindo.protocol:bacnet-client and
+com.monindo.protocol:bacnet-server), and bacnet-java-common through them. They are parts of the same project, under
+the same licence; their NOTICE files list the material that they use.
+
+The CLI also requires two libraries licensed under the Apache License, version 2.0:
+- picocli (info.picocli:picocli), Copyright Remko Popma;
+- SnakeYAML Engine (org.snakeyaml:snakeyaml-engine), Copyright the SnakeYAML authors. It reads the site profiles
+  and the other YAML files of the CLI.
+The self-contained jar (classifier "all") contains both. The text of that licence is in
+META-INF/licenses/Apache-2.0.txt of each jar, and in licenses/Apache-2.0.txt of the source tree.
+
+The agent skills that the CLI installs (bacnet-cli and bacnet-troubleshoot) are licensed under MIT No Attribution
+(MIT-0), so that they can be copied into any project. The text of that licence is in
+src/main/resources/com/monindo/protocol/bacnet/cli/skills/LICENSE, and "bacnet skills install" writes it into each
+skill directory.
+
+BACnet is a registered trademark of ASHRAE. This project is not affiliated with or endorsed by ASHRAE.
+No text of ANSI/ASHRAE Standard 135 is reproduced in this repository.

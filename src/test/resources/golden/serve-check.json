@@ -1,0 +1,62 @@
+{
+  "schema": "bacnet-cli/serve-check/1",
+  "file": "<dir>/serve.yaml",
+  "result": "faults",
+  "gateway": null,
+  "devices": [
+    {
+      "device": 260001,
+      "name": "Boiler room",
+      "objects": 6,
+      "sources": 5,
+      "writable": 1,
+      "onWrite": 0,
+      "trendLogs": 0
+    }
+  ],
+  "allowWriteFrom": [
+    "192.0.2.10"
+  ],
+  "sources": [
+    {
+      "device": 260001,
+      "object": "analog-input,1",
+      "source": "exec",
+      "value": {"type":"real","value":21.5},
+      "reliability": "no-fault-detected",
+      "reason": null
+    },
+    {
+      "device": 260001,
+      "object": "analog-input,2",
+      "source": "exec",
+      "value": null,
+      "reliability": "unreliable-other",
+      "reason": "the program ended with status 3: sensor offline"
+    },
+    {
+      "device": 260001,
+      "object": "analog-input,3",
+      "source": "file",
+      "value": {"type":"real","value":42.0},
+      "reliability": "no-fault-detected",
+      "reason": null
+    },
+    {
+      "device": 260001,
+      "object": "analog-input,4",
+      "source": "generator",
+      "value": null,
+      "reliability": null,
+      "reason": null
+    },
+    {
+      "device": 260001,
+      "object": "multi-state-value,1",
+      "source": "static",
+      "value": {"type":"unsigned","value":3},
+      "reliability": "no-fault-detected",
+      "reason": null
+    }
+  ]
+}

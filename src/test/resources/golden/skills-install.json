@@ -1,0 +1,111 @@
+{
+  "schema": "bacnet-cli/skills/1",
+  "action": "install",
+  "dryRun": false,
+  "version": "VERSION",
+  "targets": [
+    {
+      "agent": "claude",
+      "scope": "project",
+      "directory": "DIR",
+      "files": [
+        {
+          "path": "bacnet-cli/SKILL.md",
+          "result": "written"
+        },
+        {
+          "path": "bacnet-cli/references/objects.md",
+          "result": "written"
+        },
+        {
+          "path": "bacnet-cli/references/priorities.md",
+          "result": "written"
+        },
+        {
+          "path": "bacnet-cli/references/status.md",
+          "result": "written"
+        },
+        {
+          "path": "bacnet-cli/references/units.md",
+          "result": "written"
+        },
+        {
+          "path": "bacnet-cli/LICENSE",
+          "result": "written"
+        },
+        {
+          "path": "bacnet-troubleshoot/SKILL.md",
+          "result": "written"
+        },
+        {
+          "path": "bacnet-troubleshoot/references/checks.md",
+          "result": "written"
+        },
+        {
+          "path": "bacnet-troubleshoot/LICENSE",
+          "result": "written"
+        },
+        {
+          "path": "bacnet-serve/SKILL.md",
+          "result": "written"
+        },
+        {
+          "path": "bacnet-serve/references/config.md",
+          "result": "written"
+        },
+        {
+          "path": "bacnet-serve/LICENSE",
+          "result": "written"
+        },
+        {
+          "path": "bacnet-survey/SKILL.md",
+          "result": "written"
+        },
+        {
+          "path": "bacnet-survey/references/report.md",
+          "result": "written"
+        },
+        {
+          "path": "bacnet-survey/LICENSE",
+          "result": "written"
+        },
+        {
+          "path": "bacnet-commissioning/SKILL.md",
+          "result": "written"
+        },
+        {
+          "path": "bacnet-commissioning/references/checkout-plan.md",
+          "result": "written"
+        },
+        {
+          "path": "bacnet-commissioning/LICENSE",
+          "result": "written"
+        },
+        {
+          "path": "bacnet-ede/SKILL.md",
+          "result": "written"
+        },
+        {
+          "path": "bacnet-ede/references/ede-files.md",
+          "result": "written"
+        },
+        {
+          "path": "bacnet-ede/LICENSE",
+          "result": "written"
+        },
+        {
+          "path": "bacnet-report-anomaly/SKILL.md",
+          "result": "written"
+        },
+        {
+          "path": "bacnet-report-anomaly/references/issue.md",
+          "result": "written"
+        },
+        {
+          "path": "bacnet-report-anomaly/LICENSE",
+          "result": "written"
+        }
+      ]
+    }
+  ]
+}

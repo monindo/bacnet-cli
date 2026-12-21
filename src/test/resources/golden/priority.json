@@ -1,0 +1,74 @@
+{
+  "schema": "bacnet-cli/priority/1",
+  "device": 6001,
+  "object": "analog-output,1",
+  "slots": [
+    {
+      "priority": 1,
+      "value": null
+    },
+    {
+      "priority": 2,
+      "value": null
+    },
+    {
+      "priority": 3,
+      "value": null
+    },
+    {
+      "priority": 4,
+      "value": null
+    },
+    {
+      "priority": 5,
+      "value": null
+    },
+    {
+      "priority": 6,
+      "value": null
+    },
+    {
+      "priority": 7,
+      "value": null
+    },
+    {
+      "priority": 8,
+      "value": null
+    },
+    {
+      "priority": 9,
+      "value": null
+    },
+    {
+      "priority": 10,
+      "value": null
+    },
+    {
+      "priority": 11,
+      "value": null
+    },
+    {
+      "priority": 12,
+      "value": null
+    },
+    {
+      "priority": 13,
+      "value": null
+    },
+    {
+      "priority": 14,
+      "value": null
+    },
+    {
+      "priority": 15,
+      "value": null
+    },
+    {
+      "priority": 16,
+      "value": null
+    }
+  ],
+  "relinquishDefault": {"type":"real","value":0.0},
+  "currentCommandPriority": null,
+  "inControl": null
+}

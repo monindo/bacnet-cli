@@ -1,0 +1,120 @@
+{
+  "schema": "bacnet-cli/skills-list/1",
+  "version": "VERSION",
+  "skills": [
+    {
+      "name": "bacnet-cli",
+      "description": "Use the bacnet command to find BACnet/IP and BACnet/SC devices, read and change their values, follow values, read trend logs, alarms, schedules and files, audit a site, take snapshots, export and check EDE files, and simulate devices. Use it for any task about a BACnet device, a building automation point (such as analog-input,1 or present-value), a BACnet site, or the bacnet command.",
+      "files": [
+        "bacnet-cli/SKILL.md",
+        "bacnet-cli/references/objects.md",
+        "bacnet-cli/references/priorities.md",
+        "bacnet-cli/references/status.md",
+        "bacnet-cli/references/units.md",
+        "bacnet-cli/LICENSE"
+      ]
+    },
+    {
+      "name": "bacnet-troubleshoot",
+      "description": "Find why a BACnet device does not answer, or why the bacnet command finds no device: the network interface, the broadcast address, the UDP port, BBMDs and foreign-device registration, NAT, network numbers and routers, timeouts, APDU size and segmentation, BACnet/SC hubs and certificates. Use it when discover finds nothing, when a read gives exit code 3, or when a device answers with an abort.",
+      "files": [
+        "bacnet-troubleshoot/SKILL.md",
+        "bacnet-troubleshoot/references/checks.md",
+        "bacnet-troubleshoot/LICENSE"
+      ]
+    },
+    {
+      "name": "bacnet-serve",
+      "description": "Write a configuration for bacnet serve, which publishes values from scripts, files, HTTP services, standard input and generators as BACnet objects, and test it with --check and on one computer. Use it when a human wants a value of a script, a sensor file or a web API to show as a BACnet point, or wants a BACnet write to run a script.",
+      "files": [
+        "bacnet-serve/SKILL.md",
+        "bacnet-serve/references/config.md",
+        "bacnet-serve/LICENSE"
+      ]
+    },
+    {
+      "name": "bacnet-survey",
+      "description": "Survey a BACnet site read-only and write a short report: the devices, the networks and routers, the overrides left at a manual priority, the objects out of service or in fault, the active alarms, the clocks, and a snapshot to compare later. Use it before a handover, at the start of a job on a site that you do not know, or when the human asks what is on the network.",
+      "files": [
+        "bacnet-survey/SKILL.md",
+        "bacnet-survey/references/report.md",
+        "bacnet-survey/LICENSE"
+      ]
+    },
+    {
+      "name": "bacnet-commissioning",
+      "description": "Write a checkout plan for BACnet points, run it with the bacnet command, and read its report: command an output, wait, check the feedback, then give the control back. Use it for a point-to-point checkout, a functional test before handover, or to prove that a list of points answers and moves as expected.",
+      "files": [
+        "bacnet-commissioning/SKILL.md",
+        "bacnet-commissioning/references/checkout-plan.md",
+        "bacnet-commissioning/LICENSE"
+      ]
+    },
+    {
+      "name": "bacnet-ede",
+      "description": "Read, check, compare and produce EDE sets (the BACnet engineering data exchange point lists in CSV) with the bacnet command: export the points of devices, check a set from a supplier, compare two versions of a set, and simulate the devices of a set. Use it when the human gives EDE files, asks for a point list, or asks what changed between two point lists.",
+      "files": [
+        "bacnet-ede/SKILL.md",
+        "bacnet-ede/references/ede-files.md",
+        "bacnet-ede/LICENSE"
+      ]
+    },
+    {
+      "name": "bacnet-report-anomaly",
+      "description": "Collect the evidence of a BACnet protocol problem with the bacnet command, an anomaly report or a probe report of a device, and prepare an issue for the maintainers of the BACnet libraries. Use it when a device gives an answer that the command cannot decode, when a warning ends with (report <id>), when a device works with other tools but not with bacnet, or when the human asks to report a bug of the libraries.",
+      "files": [
+        "bacnet-report-anomaly/SKILL.md",
+        "bacnet-report-anomaly/references/issue.md",
+        "bacnet-report-anomaly/LICENSE"
+      ]
+    }
+  ],
+  "agents": [
+    {
+      "agent": "claude",
+      "directory": ".claude/skills",
+      "readBy": "Claude Code",
+      "checked": "2026-12-21"
+    },
+    {
+      "agent": "generic",
+      "directory": ".agents/skills",
+      "readBy": "Codex, GitHub Copilot, Gemini CLI",
+      "checked": "2026-12-21"
+    }
+  ],
+  "installed": [
+    {
+      "agent": "claude",
+      "scope": "project",
+      "directory": "PROJECT/.claude/skills",
+      "version": "VERSION",
+      "skills": [
+        "bacnet-cli",
+        "bacnet-troubleshoot",
+        "bacnet-serve",
+        "bacnet-survey",
+        "bacnet-commissioning",
+        "bacnet-ede",
+        "bacnet-report-anomaly"
+      ],
+      "error": null
+    },
+    {
+      "agent": "generic",
+      "scope": "project",
+      "directory": "PROJECT/.agents/skills",
+      "version": "VERSION",
+      "skills": [
+        "bacnet-cli",
+        "bacnet-troubleshoot",
+        "bacnet-serve",
+        "bacnet-survey",
+        "bacnet-commissioning",
+        "bacnet-ede",
+        "bacnet-report-anomaly"
+      ],
+      "error": null
+    }
+  ]
+}

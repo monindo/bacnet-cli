@@ -1,0 +1,13 @@
+{
+  "schema": "bacnet-cli/who-has/1",
+  "answers": [
+    {
+      "device": 6001,
+      "address": {
+        "link": "01"
+      },
+      "object": "binary-output,1",
+      "name": "Pump"
+    }
+  ]
+}

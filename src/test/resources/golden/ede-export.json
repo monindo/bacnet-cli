@@ -1,0 +1,19 @@
+{
+  "schema": "bacnet-cli/ede-export/1",
+  "directory": "DIR",
+  "prefix": "Plant",
+  "files": [
+    "Plant_EDE.csv",
+    "Plant_StateTexts.csv",
+    "Plant_Units.csv",
+    "Plant_ObjTypes.csv"
+  ],
+  "points": 5,
+  "devices": [
+    {
+      "device": 6001,
+      "points": 5,
+      "error": null
+    }
+  ]
+}

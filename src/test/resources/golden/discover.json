@@ -1,0 +1,23 @@
+{
+  "schema": "bacnet-cli/discover/1",
+  "devices": [
+    {
+      "instance": 6001,
+      "address": {
+        "link": "01"
+      },
+      "vendorId": 999,
+      "maxApdu": 1476,
+      "segmentation": "both"
+    },
+    {
+      "instance": 6002,
+      "address": {
+        "link": "02"
+      },
+      "vendorId": 999,
+      "maxApdu": 1476,
+      "segmentation": "both"
+    }
+  ]
+}

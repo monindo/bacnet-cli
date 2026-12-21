@@ -1,0 +1,17 @@
+{
+  "schema": "bacnet-cli/ede-check/1",
+  "directory": "DIR",
+  "prefix": "Plant",
+  "result": "clean",
+  "points": 5,
+  "devices": [
+    {
+      "device": 6001,
+      "name": "Boiler room",
+      "objects": 4,
+      "issues": 0
+    }
+  ],
+  "warnings": [],
+  "issues": []
+}

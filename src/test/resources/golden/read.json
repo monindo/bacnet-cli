@@ -1,0 +1,13 @@
+{
+  "schema": "bacnet-cli/read/1",
+  "device": 6001,
+  "results": [
+    {
+      "object": "analog-input,1",
+      "property": "present-value",
+      "index": null,
+      "value": {"type":"real","value":21.5},
+      "error": null
+    }
+  ]
+}

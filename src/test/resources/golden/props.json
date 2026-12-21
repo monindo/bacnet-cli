@@ -1,0 +1,88 @@
+{
+  "schema": "bacnet-cli/props/1",
+  "device": 6001,
+  "object": "analog-input,1",
+  "method": "all",
+  "results": [
+    {
+      "object": "analog-input,1",
+      "property": "object-identifier",
+      "index": null,
+      "value": {"type":"object-identifier","value":{"type":"analog-input","instance":1}},
+      "error": null,
+      "text": "analog-input,1"
+    },
+    {
+      "object": "analog-input,1",
+      "property": "object-name",
+      "index": null,
+      "value": {"type":"character-string","value":"Supply temperature"},
+      "error": null,
+      "text": "Supply temperature"
+    },
+    {
+      "object": "analog-input,1",
+      "property": "object-type",
+      "index": null,
+      "value": {"type":"enumerated","value":0},
+      "error": null,
+      "text": "analog-input"
+    },
+    {
+      "object": "analog-input,1",
+      "property": "present-value",
+      "index": null,
+      "value": {"type":"real","value":21.5},
+      "error": null,
+      "text": "21.5 degrees-celsius"
+    },
+    {
+      "object": "analog-input,1",
+      "property": "status-flags",
+      "index": null,
+      "value": {"type":"bit-string","value":"0000"},
+      "error": null,
+      "text": "normal"
+    },
+    {
+      "object": "analog-input,1",
+      "property": "event-state",
+      "index": null,
+      "value": {"type":"enumerated","value":0},
+      "error": null,
+      "text": "normal"
+    },
+    {
+      "object": "analog-input,1",
+      "property": "out-of-service",
+      "index": null,
+      "value": {"type":"boolean","value":false},
+      "error": null,
+      "text": "false"
+    },
+    {
+      "object": "analog-input,1",
+      "property": "reliability",
+      "index": null,
+      "value": {"type":"enumerated","value":0},
+      "error": null,
+      "text": "no-fault-detected"
+    },
+    {
+      "object": "analog-input,1",
+      "property": "units",
+      "index": null,
+      "value": {"type":"enumerated","value":62},
+      "error": null,
+      "text": "degrees-celsius"
+    },
+    {
+      "object": "analog-input,1",
+      "property": "cov-increment",
+      "index": null,
+      "value": {"type":"real","value":0.0},
+      "error": null,
+      "text": "0 degrees-celsius"
+    }
+  ]
+}

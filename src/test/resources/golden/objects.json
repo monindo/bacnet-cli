@@ -1,0 +1,36 @@
+{
+  "schema": "bacnet-cli/objects/1",
+  "device": 6001,
+  "objects": [
+    {
+      "object": "device,6001",
+      "type": "device",
+      "instance": 6001,
+      "name": "Boiler room"
+    },
+    {
+      "object": "analog-input,1",
+      "type": "analog-input",
+      "instance": 1,
+      "name": "Supply temperature"
+    },
+    {
+      "object": "analog-output,1",
+      "type": "analog-output",
+      "instance": 1,
+      "name": "Valve"
+    },
+    {
+      "object": "binary-output,1",
+      "type": "binary-output",
+      "instance": 1,
+      "name": "Pump"
+    },
+    {
+      "object": "multi-state-value,1",
+      "type": "multi-state-value",
+      "instance": 1,
+      "name": "Mode"
+    }
+  ]
+}

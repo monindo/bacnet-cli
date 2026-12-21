@@ -1,0 +1,148 @@
+package com.monindo.protocol.bacnet.cli.command;
+
+import com.monindo.protocol.bacnet.cli.BuildInfo;
+import com.monindo.protocol.bacnet.cli.CliException;
+import com.monindo.protocol.bacnet.cli.Context;
+import com.monindo.protocol.bacnet.cli.ExitCode;
+import com.monindo.protocol.bacnet.cli.Host;
+import com.monindo.protocol.bacnet.cli.Main;
+import com.monindo.protocol.bacnet.cli.Session;
+import com.monindo.protocol.bacnet.cli.config.Addresses;
+import com.monindo.protocol.bacnet.cli.config.Durations;
+import com.monindo.protocol.bacnet.cli.config.Limits;
+import com.monindo.protocol.bacnet.cli.config.SiteProfile;
+import com.monindo.protocol.bacnet.cli.output.OutputFormat;
+import com.monindo.protocol.bacnet.cli.output.Text;
+import com.monindo.protocol.bacnet.cli.safety.Confirmer;
+import com.monindo.protocol.bacnet.cli.ui.UiServer;
+import java.io.IOException;
+import java.io.PrintWriter;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import picocli.CommandLine.Command;
+import picocli.CommandLine.Option;
+
+/** {@code bacnet ui}: the web explorer, on a loopback address of this computer. */
+@Command(name = "ui", description = "Explore the devices in a web browser on this computer: discover, list objects, "
+        + "read values, priority arrays, trend logs and alarms, and write with a confirmation in the page. Listens "
+        + "on a loopback address only. Runs until Ctrl+C.")
+public final class UiCommand extends BaseCommand {
+
+    @Option(names = "--listen", paramLabel = "ADDRESS:PORT", description = "The loopback address and the TCP port "
+            + "of the page. Default: 127.0.0.1 and a free port. Other computers cannot connect: use an SSH tunnel.")
+    private String listen;
+
+    @Option(names = "--duration", paramLabel = "DURATION", converter = DurationConverter.class,
+            description = "Stop after this time, 1s to 30d. Default: run until Ctrl+C.")
+    private Duration duration;
+
+    /** The most characters of the output of one command of the page. */
+    public static final int MAX_OUTPUT_CHARS = 64 << 20;
+
+    /**
+     * Makes the command.
+     *
+     * @param context the run
+     */
+    public UiCommand(Context context) {
+        super(context);
+    }
+
+    @Override
+    public List<OutputFormat> outputs() {
+        return List.of();
+    }
+
+    @Override
+    public String schema() {
+        return null;
+    }
+
+    @Override
+    public Integer call() throws IOException, InterruptedException {
+        if (context.options().dryRun() || context.options().yes()) {
+            throw new CliException(ExitCode.USAGE, "--yes and --dry-run do not apply to ui: the page asks before "
+                    + "each change");
+        }
+        if (duration != null && !Durations.within(duration, Limits.MIN_SIM_DURATION, Limits.MAX_SIM_DURATION)) {
+            throw new CliException(ExitCode.USAGE, "--duration: must be 1s to 30d");
+        }
+        InetSocketAddress address = address();
+        Session session = context.session();
+        List<String> globals = new ArrayList<>(McpCommand.globals(context.options()));
+        if (context.options().readOnly()) {
+            globals.add("--read-only");
+        }
+        Host host = context.host().withoutTerminal();
+        UiServer.Runner runner = new UiServer.Runner() {
+            @Override
+            public UiServer.Outcome run(List<String> args) {
+                return command(globals, args, host);
+            }
+
+            @Override
+            public UiServer.Outcome change(List<String> args, Confirmer confirmer) {
+                return command(globals, args, host.forRequester("ui", confirmer));
+            }
+        };
+        UiServer.Info info = new UiServer.Info(session.profile().map(SiteProfile::name).orElse(null),
+                session.readOnlyReason().orElse(null), BuildInfo.load().cli());
+        UiServer server;
+        try {
+            server = UiServer.start(address, runner, info, context.host().clock(), context::trace,
+                    session.dirs().state().resolve("ui"));
+        } catch (IOException e) {
+            throw new CliException(ExitCode.USAGE, "ui: cannot listen on " + Text.oneLine(listen == null
+                    ? "127.0.0.1" : listen) + ": " + Text.oneLine(String.valueOf(e.getMessage())));
+        }
+        CountDownLatch stop = new CountDownLatch(1);
+        Runnable unhook = context.host().onShutdown("bacnet-ui-stop", () -> {
+            stop.countDown();
+            server.close();
+        });
+        try {
+            context.println(server.url().toString());
+            context.note("ui: open the address above in a browser of this computer. It holds the key of this "
+                    + "session: do not share it. " + (info.readOnly() == null ? "Each change asks for your "
+                    + "confirmation in the page." : "Changes are refused, because " + info.readOnly() + ".")
+                    + " Stop with Ctrl+C.");
+            if (duration == null) {
+                stop.await();
+            } else if (!stop.await(duration.toMillis(), TimeUnit.MILLISECONDS)) {
+                context.trace("the duration of " + Durations.format(duration) + " is over");
+            }
+        } finally {
+            unhook.run();
+            server.close();
+        }
+        return ExitCode.SUCCESS.code();
+    }
+
+    private InetSocketAddress address() {
+        if (listen == null) {
+            return new InetSocketAddress(InetAddress.getLoopbackAddress(), 0);
+        }
+        Addresses.HostPort hp = Addresses.literalWithPort(listen, "--listen");
+        if (!hp.address().isLoopbackAddress()) {
+            throw new CliException(ExitCode.USAGE, "--listen: the explorer listens on a loopback address only, "
+                    + "such as 127.0.0.1:8080. To use it from another computer, use an SSH tunnel");
+        }
+        return new InetSocketAddress(hp.address(), hp.port().orElse(0));
+    }
+
+    private static UiServer.Outcome command(List<String> globals, List<String> args, Host host) {
+        McpCommand.Capture out = new McpCommand.Capture(MAX_OUTPUT_CHARS);
+        McpCommand.Capture err = new McpCommand.Capture(McpCommand.MAX_ERROR_CHARS);
+        List<String> all = new ArrayList<>(globals);
+        all.addAll(args);
+        int code = Main.run(all.toArray(String[]::new), new PrintWriter(out, true), new PrintWriter(err, true),
+                false, host);
+        return new UiServer.Outcome(code, out.overflow() ? "" : out.toString(), out.overflow()
+                ? "the result is over " + (MAX_OUTPUT_CHARS >> 20) + " MiB: ask for less" : err.toString());
+    }
+}
