@@ -480,6 +480,28 @@ Output formats: `table`, `json`. JSON schema: `bacnet-cli/ede-export/1`.
 | `--max-points` | `N` | The most objects read from one device, 1 to 100000. Default: 10000; a device with more fails. |
 | `--force` |  | Write over the files of the set when they exist. |
 
+## `bacnet enrollments`
+
+List the objects of a device that report events, with their event type, state, priority and Notification Class (GetEnrollmentSummary). Many devices do not execute this optional service. It changes nothing.
+
+```text
+bacnet enrollments [--help] [--acknowledgment=FILTER] [--class=N] [--network=N] [--mac=HEX] [GLOBAL OPTIONS] DEVICE
+```
+
+Output formats: `table`, `json`. JSON schema: `bacnet-cli/enrollments/1`.
+
+| Parameter | Description |
+|---|---|
+| `DEVICE` | The device: an instance (1001), @Name, an alias of the site, or an address. |
+
+| Option | Value | Description |
+|---|---|---|
+| `-h`, `--help` |  | Show the help of this command. |
+| `--acknowledgment` | `FILTER` | all, acked or not-acked. Default: all. |
+| `--class` | `N` | Only this Notification Class. |
+| `--network` | `N` | With an address: the device is on this remote network, 1 to 65534, behind the router at the address. |
+| `--mac` | `HEX` | With --network: the MAC address of the device on the remote network, in hexadecimal. |
+
 ## `bacnet epics`
 
 Write an EPICS-style description of a device from what it answers: its identity, the services that it executes, its object types, and each object with its properties. It is not a conformance statement: what the device initiates, its BIBBs and its fail times need the statement of the vendor.
@@ -558,6 +580,25 @@ Output formats: `table`, `json`. JSON schema: `bacnet-cli/file-put/1`.
 |---|---|---|
 | `-h`, `--help` |  | Show the help of this command. |
 | `--max-size` | `OCTETS` | The largest file to write, 1 to 1073741824 octets. Default: 67108864 (64 MiB). |
+| `--network` | `N` | With an address: the device is on this remote network, 1 to 65534, behind the router at the address. |
+| `--mac` | `HEX` | With --network: the MAC address of the device on the remote network, in hexadecimal. |
+
+## `bacnet listen`
+
+Receive the alarm and event notifications that devices send to this computer: one line for each. A device sends them only when the Recipient_List of a Notification Class names this computer (see bacnet recipients). The command changes nothing; it acknowledges confirmed notifications on the network. Stops after --duration or --count, or with Ctrl+C.
+
+```text
+bacnet listen [--help] [--duration=DURATION] [--count=N] [--device=DEVICE] [--network=N] [--mac=HEX] [GLOBAL OPTIONS]
+```
+
+Output formats: `table`, `jsonl`. JSON schema: `bacnet-cli/listen/1`.
+
+| Option | Value | Description |
+|---|---|---|
+| `-h`, `--help` |  | Show the help of this command. |
+| `--duration` | `DURATION` | Stop after this time, 1s to 1d. Default: 60s. |
+| `--count` | `N` | Stop after N notifications, 1 to 1000000. Default: no limit. |
+| `--device` | `DEVICE` | Show only the notifications of this device: an instance, @Name or an alias. |
 | `--network` | `N` | With an address: the device is on this remote network, 1 to 65534, behind the router at the address. |
 | `--mac` | `HEX` | With --network: the MAC address of the device on the remote network, in hexadecimal. |
 
@@ -706,6 +747,87 @@ Output formats: `table`, `json`, `csv`. JSON schema: `bacnet-cli/read/1`.
 | `-h`, `--help` |  | Show the help of this command. |
 | `--index` | `N` | The array index, 0 to 4294967295, with one property: 0 gives the size of the array. |
 | `--points` | `FILE` | Read the points of a file: CSV (object,property) or YAML (.yaml), at most 10000 points. |
+| `--network` | `N` | With an address: the device is on this remote network, 1 to 65534, behind the router at the address. |
+| `--mac` | `HEX` | With --network: the MAC address of the device on the remote network, in hexadecimal. |
+
+## `bacnet recipients`
+
+Show or change the Recipient_List of a Notification Class: the destinations of the alarm and event notifications.
+
+```text
+bacnet recipients [--help] [COMMAND]
+```
+
+| Option | Value | Description |
+|---|---|---|
+| `-h`, `--help` |  | Show the help of this command. |
+
+## `bacnet recipients add`
+
+Add a destination to a Notification Class, for every day and the whole day. The command reads the list and writes it back with the new entry. Asks for confirmation; --dry-run shows the write and sends nothing. The write goes to the audit trail.
+
+```text
+bacnet recipients add [--help] [--process-id=N] [--confirmed] [--transitions=LIST] [--network=N] [--mac=HEX] [GLOBAL OPTIONS] DEVICE CLASS RECIPIENT
+```
+
+Output formats: `table`, `json`. JSON schema: `bacnet-cli/recipients/1`.
+
+| Parameter | Description |
+|---|---|
+| `DEVICE` | The device: an instance (1001), @Name, an alias of the site, or an address. |
+| `CLASS` | The instance of the Notification Class object. |
+| `RECIPIENT` | device:INSTANCE, or an IPv4 address with an optional port (192.0.2.10 or 192.0.2.10:47808). |
+
+| Option | Value | Description |
+|---|---|---|
+| `-h`, `--help` |  | Show the help of this command. |
+| `--process-id` | `N` | The process identifier that the notifications carry, 0 to 4294967295. Default: 0. |
+| `--confirmed` |  | Ask for confirmed notifications. Default: unconfirmed. |
+| `--transitions` | `LIST` | Comma-separated: to-offnormal, to-fault, to-normal. Default: all three. |
+| `--network` | `N` | With an address: the device is on this remote network, 1 to 65534, behind the router at the address. |
+| `--mac` | `HEX` | With --network: the MAC address of the device on the remote network, in hexadecimal. |
+
+## `bacnet recipients remove`
+
+Remove the destinations of a recipient from a Notification Class. The command reads the list and writes it back without them. Asks for confirmation; --dry-run shows the write and sends nothing. The write goes to the audit trail.
+
+```text
+bacnet recipients remove [--help] [--process-id=N] [--network=N] [--mac=HEX] [GLOBAL OPTIONS] DEVICE CLASS RECIPIENT
+```
+
+Output formats: `table`, `json`. JSON schema: `bacnet-cli/recipients/1`.
+
+| Parameter | Description |
+|---|---|
+| `DEVICE` | The device: an instance (1001), @Name, an alias of the site, or an address. |
+| `CLASS` | The instance of the Notification Class object. |
+| `RECIPIENT` | device:INSTANCE, or an IPv4 address with an optional port (192.0.2.10 or 192.0.2.10:47808). |
+
+| Option | Value | Description |
+|---|---|---|
+| `-h`, `--help` |  | Show the help of this command. |
+| `--process-id` | `N` | Remove only the entry with this process identifier. Default: every entry of the recipient. |
+| `--network` | `N` | With an address: the device is on this remote network, 1 to 65534, behind the router at the address. |
+| `--mac` | `HEX` | With --network: the MAC address of the device on the remote network, in hexadecimal. |
+
+## `bacnet recipients show`
+
+Show the destinations of a Notification Class. It changes nothing.
+
+```text
+bacnet recipients show [--help] [--network=N] [--mac=HEX] [GLOBAL OPTIONS] DEVICE CLASS
+```
+
+Output formats: `table`, `json`. JSON schema: `bacnet-cli/recipients/1`.
+
+| Parameter | Description |
+|---|---|
+| `DEVICE` | The device: an instance (1001), @Name, an alias of the site, or an address. |
+| `CLASS` | The instance of the Notification Class object. |
+
+| Option | Value | Description |
+|---|---|---|
+| `-h`, `--help` |  | Show the help of this command. |
 | `--network` | `N` | With an address: the device is on this remote network, 1 to 65534, behind the router at the address. |
 | `--mac` | `HEX` | With --network: the MAC address of the device on the remote network, in hexadecimal. |
 
@@ -906,7 +1028,7 @@ Output formats: `table`, `json`. JSON schema: `bacnet-cli/schedule/1`.
 Publish values as BACnet objects, as a configuration file sets them: from a program, a file, an HTTP address, standard input or a generator. A source that fails keeps the last value and sets Reliability. A write needs both writes.allow-from and writable: true; its on-write program runs before the answer. BACnet/IP has no authentication. It runs until Ctrl+C, or for --duration. --check runs each source once and opens no socket.
 
 ```text
-bacnet serve [--help] [--check] [--watch-config] [--metrics=ADDRESS:PORT] [--duration=DURATION] [GLOBAL OPTIONS] FILE
+bacnet serve [--help] [--check] [--watch-config] [--metrics=ADDRESS:PORT] [--metrics-allow-from=ADDRESS] [--duration=DURATION] [GLOBAL OPTIONS] FILE
 ```
 
 Output formats: `table`, `json`. JSON schema: `bacnet-cli/serve-check/1`.
@@ -921,6 +1043,7 @@ Output formats: `table`, `json`. JSON schema: `bacnet-cli/serve-check/1`.
 | `--check` |  | Check the file, run each source once and show what it gives, then stop. No socket opens and no on-write program runs. Exit code 6 when a source gives a fault. |
 | `--watch-config` |  | Reload the file when it changes. A change of the devices, the network, state-dir or limits needs a restart. SIGHUP also reloads it, where the system has it. |
 | `--metrics` | `ADDRESS:PORT` | Serve the counters as Prometheus text at http://ADDRESS:PORT/metrics. It has no authentication: use a loopback or a management address. Default: no metrics. |
+| `--metrics-allow-from` | `ADDRESS` | A client address or network, such as 192.0.2.0/24, that may read the metrics; repeat it, at most 32 times. Needed when --metrics is not a loopback address. This computer may always read them. |
 | `--duration` | `DURATION` | Stop after this time, 1s to 30d. Default: run until Ctrl+C. |
 
 ## `bacnet sim`
@@ -1275,7 +1398,7 @@ bacnet ui [--help] [--listen=ADDRESS:PORT] [--duration=DURATION] [GLOBAL OPTIONS
 
 ## `bacnet undo`
 
-Take back the writes of one session of the audit trail, the last first: relinquish a command at its priority, or write the value before. A property that holds another value now, a request that failed, a relinquish and a request that is not a write are left as they are, and listed. Asks for confirmation; --dry-run shows the requests and sends nothing.
+Take back the writes of one session of the audit trail, the last first: relinquish a command at its priority, or write the value before the session. A property that holds another value now, a request that failed, a relinquish and a request that is not a write are left as they are, and listed. Asks for confirmation; --dry-run shows the requests and sends nothing.
 
 ```text
 bacnet undo [--help] [--session=ID] [GLOBAL OPTIONS]

@@ -171,6 +171,7 @@ class ServeConfigReaderTest {
     void theDefaultsAreSafe() {
         ServeConfig c = parse(device(object("id: binary-value,1\nname: B\nwritable: true")));
         assertThat(c.allowFrom()).as("no address: every write is refused").isEmpty();
+        assertThat(c.allowSecureConnect()).as("every write over BACnet/SC is refused").isFalse();
         assertThat(c.bounds()).isEqualTo(ServeConfig.Bounds.DEFAULT);
         Point p = c.devices().get(0).objects().get(0);
         assertThat(p.priorities()).isEmpty();

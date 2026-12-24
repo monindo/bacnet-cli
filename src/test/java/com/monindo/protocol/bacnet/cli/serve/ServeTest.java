@@ -11,6 +11,7 @@ import com.monindo.protocol.bacnet.cli.Host;
 import com.monindo.protocol.bacnet.cli.Main;
 import com.monindo.protocol.bacnet.cli.Network;
 import com.monindo.protocol.bacnet.cli.config.NetworkSettings;
+import com.monindo.protocol.bacnet.nettest.TestPorts;
 import com.monindo.protocol.bacnet.server.BACnetServer;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -52,13 +53,7 @@ class ServeTest {
     @BeforeEach
     void ports() throws IOException {
         assumeFalse(System.getProperty("os.name", "").startsWith("Windows"), "the scripts are POSIX shell");
-        servePort = freePort();
-    }
-
-    private static int freePort() throws IOException {
-        try (DatagramSocket s = new DatagramSocket(0, InetAddress.getLoopbackAddress())) {
-            return s.getLocalPort();
-        }
+        servePort = TestPorts.udp();
     }
 
     private Path script(String name, String body) throws IOException {
@@ -74,7 +69,7 @@ class ServeTest {
                 Optional.empty(), Optional.empty(), Duration.ofSeconds(1), 0, false);
     }
 
-    private Serve start(ServeConfig config, InputStream stdin) {
+    private Serve start(ServeConfig config, InputStream stdin) throws HubAbsentException {
         return Serve.start(config, Network.udp(), loopback(servePort), Map.of("PATH", "/usr/bin:/bin"), stdin,
                 line -> {
                     synchronized (lines) {
@@ -91,7 +86,7 @@ class ServeTest {
 
     /** The CLI as a client on loopback, from another port. */
     private CliRun cli(String... args) throws IOException {
-        List<String> all = new ArrayList<>(List.of("--bind", "127.0.0.1", "--port", String.valueOf(freePort()),
+        List<String> all = new ArrayList<>(List.of("--bind", "127.0.0.1", "--port", String.valueOf(TestPorts.udp()),
                 "--broadcast", "127.0.0.1:" + servePort, "--timeout", "2s", "--retries", "0", "--output", "table"));
         all.addAll(List.of(args));
         StringWriter out = new StringWriter();
@@ -361,6 +356,25 @@ class ServeTest {
         }
         assertThat(output()).contains("mode: gateway 260100 on network 1, devices on virtual network 2601",
                 "reload: refused: the list of devices changed");
+    }
+
+    @Test
+    void theRuleOfBacnetScOpensNothingOnBacnetIp() throws Exception {
+        try (Serve serve = start(config("""
+                gateway: {instance: 260100, name: Gateway, network: 1, virtual-network: 2601}
+                writes: {allow-secure-connect: true}
+                devices:
+                  - device: {instance: 260101, name: A}
+                    objects:
+                      - {id: "analog-value,1", name: X, value: 5, writable: true}
+                """), InputStream.nullInputStream())) {
+            assertThat(serve.config().allowSecureConnect()).isTrue();
+            CliRun r = cli("write", at(), "--network", "2601", "--mac", "03F805", "av:1", "6", "--priority", "16",
+                    "--yes");
+            assertThat(r.code()).as(r.err()).isEqualTo(4);
+            assertThat(r.err()).contains("write-access-denied");
+        }
+        assertThat(output()).contains("writes: refused: writes.allow-from is empty");
     }
 
     @Test

@@ -286,7 +286,9 @@ class SiteToolsTest {
                 .endsWith("End of BACnet Protocol Implementation Conformance Statement\n");
         Path f = dir.resolve("device.epics");
         assertThat(site.run("epics", "6001", "--file", f.toString()).code()).isZero();
-        assertThat(Files.readString(f)).isEqualTo(r.out());
+        String time = "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z"; // the two runs can be in different seconds
+        assertThat(r.out()).containsPattern(time);
+        assertThat(Files.readString(f).replaceAll(time, "TIME")).isEqualTo(r.out().replaceAll(time, "TIME"));
         assertThat(site.run("epics", "6001", "--force").code()).isEqualTo(2);
         assertThat(EpicsCommand.title("read-property-multiple")).isEqualTo("ReadPropertyMultiple");
         assertThat(EpicsCommand.value(ObjectType.ANALOG_INPUT, PropertyIdentifier.STATUS_FLAGS,

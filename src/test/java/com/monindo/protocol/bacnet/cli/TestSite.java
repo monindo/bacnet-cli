@@ -256,7 +256,11 @@ public final class TestSite implements AutoCloseable {
 
     /** Starts the CLI in another thread, as a program reads it. */
     public Running start(String... args) {
-        StringWriter out = new StringWriter();
+        return start(new StringWriter(), args);
+    }
+
+    /** Starts the CLI in another thread, with the writer of its standard output. */
+    public Running start(StringWriter out, String... args) {
         StringWriter err = new StringWriter();
         List<String> all = new ArrayList<>(List.of("--timeout", "500ms", "--retries", "0"));
         all.addAll(List.of(args));
@@ -271,11 +275,12 @@ public final class TestSite implements AutoCloseable {
                 }
             };
         });
+        // A thread for each run: the shared pool is small, and a service holds its thread until its --duration ends.
         CompletableFuture<CliRun> result = CompletableFuture.supplyAsync(() -> {
             int code = Main.run(all.toArray(String[]::new), new PrintWriter(out, true), new PrintWriter(err, true),
                     false, host);
             return new CliRun(code, out.toString(), err.toString());
-        });
+        }, r -> Thread.ofPlatform().daemon().name("cli-run").start(r));
         return new Running(result, out, hooks);
     }
 

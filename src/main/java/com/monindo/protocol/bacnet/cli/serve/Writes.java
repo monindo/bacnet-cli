@@ -1,5 +1,6 @@
 package com.monindo.protocol.bacnet.cli.serve;
 
+import com.monindo.protocol.bacnet.BACnetAddress;
 import com.monindo.protocol.bacnet.BACnetError;
 import com.monindo.protocol.bacnet.ErrorClass;
 import com.monindo.protocol.bacnet.ErrorCode;
@@ -38,7 +39,7 @@ import java.util.function.IntFunction;
 
 /**
  * The writes of {@code serve}. A write is permitted only with both locks: the requester is in
- * {@code writes.allow-from}, and the object is {@code writable} in the file, at one of its {@code priorities}, on
+ * {@code writes.allow-from} (over BACnet/SC: {@code writes.allow-secure-connect} is set), and the object is {@code writable} in the file, at one of its {@code priorities}, on
  * Present_Value. Then the {@code on-write} program of the object runs, and the server waits for it before it answers.
  *
  * <p>The program must start within {@link #START_WAIT}: when every slot is busy for longer, the write is refused and
@@ -72,6 +73,7 @@ final class Writes implements AutoCloseable {
     private final LongAdder started = new LongAdder();
     private final LongAdder failed = new LongAdder();
     private final LongAdder busy = new LongAdder();
+    private final boolean secure;
     private volatile Rules rules;
 
     /** An object of a device. */
@@ -79,7 +81,7 @@ final class Writes implements AutoCloseable {
     }
 
     /** The configuration, and the first lock made from it. */
-    private record Rules(ServeConfig config, WritePolicy addresses) {
+    private record Rules(ServeConfig config, WritePolicy requesters) {
     }
 
     /**
@@ -89,8 +91,11 @@ final class Writes implements AutoCloseable {
      * @param sampler gives the environment of the programs and the limits
      * @param out receives the lines of the failures
      * @param servers the server of a device instance, or empty
+     * @param secure whether the local network is BACnet/SC
      */
-    Writes(ServeConfig config, Sampler sampler, Consumer<String> out, IntFunction<Optional<BACnetServer>> servers) {
+    Writes(ServeConfig config, Sampler sampler, Consumer<String> out, IntFunction<Optional<BACnetServer>> servers,
+            boolean secure) {
+        this.secure = secure;
         this.sampler = Objects.requireNonNull(sampler, "sampler");
         this.out = Objects.requireNonNull(out, "out");
         this.servers = Objects.requireNonNull(servers, "servers");
@@ -104,9 +109,23 @@ final class Writes implements AutoCloseable {
      * @param config the configuration
      */
     void config(ServeConfig config) {
-        WritePolicy addresses = config.allowFrom().isEmpty() ? WritePolicy.denyAll()
-                : WritePolicy.fromAddresses(new LinkedHashSet<>(config.allowFrom()));
-        rules = new Rules(config, addresses);
+        WritePolicy requesters;
+        if (secure) {
+            requesters = config.allowSecureConnect() ? w -> fromHub(config, w.peer()) : WritePolicy.denyAll();
+        } else {
+            requesters = config.allowFrom().isEmpty() ? WritePolicy.denyAll()
+                    : WritePolicy.fromAddresses(new LinkedHashSet<>(config.allowFrom()));
+        }
+        rules = new Rules(config, requesters);
+    }
+
+    /**
+     * Whether a peer is a node of the BACnet/SC network of {@code serve}. A device behind the gateway sees such a node
+     * on the network of the gateway. A device on another network, behind a router, is not a node of the hub.
+     */
+    private static boolean fromHub(ServeConfig config, BACnetAddress peer) {
+        return config.gateway().map(g -> peer.network() == g.network())
+                .orElseGet(() -> peer.isSecureConnect() && !peer.isRemote());
     }
 
     /**
@@ -131,7 +150,7 @@ final class Writes implements AutoCloseable {
 
     private boolean permits(int device, RemoteWrite w) {
         Rules r = rules;
-        if (!r.addresses().permits(w)) {
+        if (!r.requesters().permits(w)) {
             return false;
         }
         Optional<Point> p = point(r.config(), device, w.object());

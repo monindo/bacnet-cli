@@ -7,7 +7,6 @@ import com.monindo.protocol.bacnet.cli.command.AuditHealthCommand;
 import com.monindo.protocol.bacnet.cli.command.AuditOverridesCommand;
 import com.monindo.protocol.bacnet.cli.command.BackupCommand;
 import com.monindo.protocol.bacnet.cli.command.BbmdCommand;
-import com.monindo.protocol.bacnet.cli.command.ScCommand;
 import com.monindo.protocol.bacnet.cli.command.CheckoutCommand;
 import com.monindo.protocol.bacnet.cli.command.CompleteCommand;
 import com.monindo.protocol.bacnet.cli.command.CompletionCommand;
@@ -22,8 +21,10 @@ import com.monindo.protocol.bacnet.cli.command.EdeCheckCommand;
 import com.monindo.protocol.bacnet.cli.command.EdeCommand;
 import com.monindo.protocol.bacnet.cli.command.EdeDiffCommand;
 import com.monindo.protocol.bacnet.cli.command.EdeExportCommand;
+import com.monindo.protocol.bacnet.cli.command.EnrollmentsCommand;
 import com.monindo.protocol.bacnet.cli.command.EpicsCommand;
 import com.monindo.protocol.bacnet.cli.command.FileCommand;
+import com.monindo.protocol.bacnet.cli.command.ListenCommand;
 import com.monindo.protocol.bacnet.cli.command.McpCommand;
 import com.monindo.protocol.bacnet.cli.command.ObjectsCommand;
 import com.monindo.protocol.bacnet.cli.command.PingCommand;
@@ -31,10 +32,12 @@ import com.monindo.protocol.bacnet.cli.command.PriorityCommand;
 import com.monindo.protocol.bacnet.cli.command.ProbeCommand;
 import com.monindo.protocol.bacnet.cli.command.PropsCommand;
 import com.monindo.protocol.bacnet.cli.command.ReadCommand;
+import com.monindo.protocol.bacnet.cli.command.RecipientsCommand;
 import com.monindo.protocol.bacnet.cli.command.ReinitCommand;
 import com.monindo.protocol.bacnet.cli.command.RelinquishCommand;
 import com.monindo.protocol.bacnet.cli.command.RestoreCommand;
 import com.monindo.protocol.bacnet.cli.command.RoutersCommand;
+import com.monindo.protocol.bacnet.cli.command.ScCommand;
 import com.monindo.protocol.bacnet.cli.command.ScheduleCommand;
 import com.monindo.protocol.bacnet.cli.command.ServeCommand;
 import com.monindo.protocol.bacnet.cli.command.SimCommand;
@@ -138,6 +141,12 @@ public final class Main {
         cl.addSubcommand(new TrendCommand(context));
         cl.addSubcommand(new AlarmsCommand(context));
         cl.addSubcommand(new AckCommand(context));
+        cl.addSubcommand(new ListenCommand(context));
+        cl.addSubcommand(new CommandLine(new RecipientsCommand(context))
+                .addSubcommand(new RecipientsCommand.Show(context))
+                .addSubcommand(new RecipientsCommand.Add(context))
+                .addSubcommand(new RecipientsCommand.Remove(context)));
+        cl.addSubcommand(new EnrollmentsCommand(context));
         cl.addSubcommand(new CommandLine(new ScheduleCommand(context))
                 .addSubcommand(new ScheduleCommand.Show(context))
                 .addSubcommand(new ScheduleCommand.Set(context)));

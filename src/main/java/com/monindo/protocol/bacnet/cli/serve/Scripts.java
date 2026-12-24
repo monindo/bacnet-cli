@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 
 /**
  * Runs the programs of {@code serve}: the argument list as it is, never through a shell; an environment that holds
@@ -98,8 +99,10 @@ final class Scripts {
         Reader out = new Reader(p.getInputStream(), limit, () -> {
             over.set(true);
             kill(p);
+            return false;
         });
-        Reader err = new Reader(p.getErrorStream(), ERROR_BYTES, () -> { });
+        // The rest is read and dropped: a pipe that nobody reads fills up, and the program then waits for ever.
+        Reader err = new Reader(p.getErrorStream(), ERROR_BYTES, () -> true);
         Thread outThread = Thread.ofVirtual().name("bacnet-serve-out").start(out);
         Thread errThread = Thread.ofVirtual().name("bacnet-serve-err").start(err);
         try {
@@ -157,14 +160,14 @@ final class Scripts {
         return Text.escape(line);
     }
 
-    /** Reads a stream up to a limit; one byte more calls {@code over} and stops. */
+    /** Keeps a stream up to a limit; one byte more asks {@code over} whether to read on and drop the rest. */
     private static final class Reader implements Runnable {
         private final InputStream in;
         private final int limit;
-        private final Runnable over;
+        private final BooleanSupplier over;
         private final ByteArrayOutputStream buffer = new ByteArrayOutputStream();
 
-        Reader(InputStream in, int limit, Runnable over) {
+        Reader(InputStream in, int limit, BooleanSupplier over) {
             this.in = Objects.requireNonNull(in, "in");
             this.limit = limit;
             this.over = over;
@@ -180,11 +183,13 @@ final class Scripts {
                         int room = limit - buffer.size();
                         if (n > room) {
                             buffer.write(chunk, 0, Math.max(room, 0));
-                            over.run();
-                            return;
+                            break;
                         }
                         buffer.write(chunk, 0, n);
                     }
+                }
+                if (n >= 0 && over.getAsBoolean()) {
+                    in.transferTo(OutputStream.nullOutputStream());
                 }
             } catch (IOException e) {
                 // The stream was closed: the program was killed or has ended.

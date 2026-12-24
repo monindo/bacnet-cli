@@ -5,11 +5,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import com.monindo.protocol.bacnet.kb.Kb;
+import com.monindo.protocol.bacnet.nettest.TestPorts;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.PrintWriter;
-import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.Socket;
 import java.net.URI;
@@ -113,8 +113,8 @@ class BinaryTest {
         assertThat(check.out()).contains("\"result\": \"clean\"", "\"points\": 5");
 
         // Loopback has no broadcast address on every system: the broadcasts of each side go to the port of the other.
-        int simPort = freePort();
-        int cliPort = freePort();
+        int simPort = TestPorts.udp();
+        int cliPort = TestPorts.udp();
         Process sim = builder("--bind", "127.0.0.1", "--port", String.valueOf(simPort), "--broadcast",
                 "127.0.0.1:" + cliPort, "sim", "--ede", ede.toString(), "--prefix", "Plant", "--device", "6001",
                 "--duration", "60s").start();
@@ -138,12 +138,12 @@ class BinaryTest {
                     "127.0.0.1:" + simPort, "discover", "--wait", "2s");
             assertThat(discover.code()).as(discover.err()).isZero();
             assertThat(discover.out()).contains("\"instance\": 6001");
-            CliRun read = process("--bind", "127.0.0.1", "--port", String.valueOf(freePort()), "read",
+            CliRun read = process("--bind", "127.0.0.1", "--port", String.valueOf(TestPorts.udp()), "read",
                     "127.0.0.1:" + simPort, "ai:1", "pv", "units");
             assertThat(read.code()).as(read.err()).isZero();
             assertThat(read.out()).contains("\"bacnet-cli/read/1\"", "{\"type\":\"real\"", "\"value\":62}");
-            CliRun table = process("--bind", "127.0.0.1", "--port", String.valueOf(freePort()), "--output", "table",
-                    "read", "127.0.0.1:" + simPort, "ai:1", "units");
+            CliRun table = process("--bind", "127.0.0.1", "--port", String.valueOf(TestPorts.udp()), "--output",
+                    "table", "read", "127.0.0.1:" + simPort, "ai:1", "units");
             assertThat(table.code()).as(table.err()).isZero();
             assertThat(table.out()).as("the names of the enumerations are in the binary").contains("degrees-celsius");
         } finally {
@@ -182,8 +182,8 @@ class BinaryTest {
         assertThat(check.code()).as(check.err()).isZero();
         assertThat(check.out()).contains("\"schema\": \"bacnet-cli/serve-check/1\"", "\"result\": \"ok\"");
 
-        int servePort = freePort();
-        int cliPort = freePort();
+        int servePort = TestPorts.udp();
+        int cliPort = TestPorts.udp();
         Process serve = builder("--bind", "127.0.0.1", "--port", String.valueOf(servePort), "--broadcast",
                 "127.0.0.1:" + cliPort, "serve", file.toString(), "--duration", "60s").start();
         serve.getOutputStream().close();
@@ -202,8 +202,8 @@ class BinaryTest {
             String at = "127.0.0.1:" + servePort;
             CliRun read = readUntil(at, "ai:1", "21.5");
             assertThat(read.out()).contains("21.5");
-            CliRun write = process("--bind", "127.0.0.1", "--port", String.valueOf(freePort()), "--yes", "write", at,
-                    "ao:1", "55", "--priority", "8");
+            CliRun write = process("--bind", "127.0.0.1", "--port", String.valueOf(TestPorts.udp()), "--yes", "write",
+                    at, "ao:1", "55", "--priority", "8");
             assertThat(write.code()).as(write.err()).isZero();
             assertThat(Files.readString(conf.resolve("fan.txt")).strip()).as("a REAL is written as a decimal number").isEqualTo("55.0 8");
 
@@ -229,7 +229,7 @@ class BinaryTest {
             assertThat(site.run("ede", "export", "6001", "--dir", ede.toString(), "--prefix", "Plant").code())
                     .isZero();
         }
-        int simPort = freePort();
+        int simPort = TestPorts.udp();
         Process sim = builder("--bind", "127.0.0.1", "--port", String.valueOf(simPort), "sim", "--ede",
                 ede.toString(), "--prefix", "Plant", "--device", "6001", "--duration", "60s").start();
         sim.getOutputStream().close();
@@ -241,7 +241,7 @@ class BinaryTest {
                 simOut.append("read failed: ").append(e);
             }
         });
-        Process mcp = builder("--bind", "127.0.0.1", "--port", String.valueOf(freePort()), "mcp")
+        Process mcp = builder("--bind", "127.0.0.1", "--port", String.valueOf(TestPorts.udp()), "mcp")
                 .redirectError(ProcessBuilder.Redirect.DISCARD).start();
         try (var toServer = new PrintWriter(mcp.getOutputStream(), true, StandardCharsets.UTF_8);
                 var fromServer = new BufferedReader(new InputStreamReader(mcp.getInputStream(),
@@ -275,7 +275,7 @@ class BinaryTest {
     @Test
     void theExplorerServesItsPageFromTheJarAndStopsOnSigterm() throws Exception {
         command();
-        Process ui = builder("--bind", "127.0.0.1", "--port", String.valueOf(freePort()), "ui").start();
+        Process ui = builder("--bind", "127.0.0.1", "--port", String.valueOf(TestPorts.udp()), "ui").start();
         ui.getOutputStream().close();
         StringBuffer out = new StringBuffer();
         Thread reader = Thread.ofVirtual().start(() -> {
@@ -353,7 +353,8 @@ class BinaryTest {
         long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
         CliRun r;
         do {
-            r = process("--bind", "127.0.0.1", "--port", String.valueOf(freePort()), "read", address, object, "pv");
+            r = process("--bind", "127.0.0.1", "--port", String.valueOf(TestPorts.udp()), "read", address, object,
+                    "pv");
             if (r.code() == 0 && r.out().contains(value)) {
                 return r;
             }
@@ -375,11 +376,5 @@ class BinaryTest {
         assertThat(Files.readString(target.resolve("bacnet-cli/SKILL.md")))
                 .contains("bacnet-cli-version: \"" + BuildInfo.load().cli() + "\"");
         assertThat(target.resolve("bacnet-troubleshoot/LICENSE")).isRegularFile();
-    }
-
-    private static int freePort() throws IOException {
-        try (DatagramSocket s = new DatagramSocket(0, InetAddress.getLoopbackAddress())) {
-            return s.getLocalPort();
-        }
     }
 }

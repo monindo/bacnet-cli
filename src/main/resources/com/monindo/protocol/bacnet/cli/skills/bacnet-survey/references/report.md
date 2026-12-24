@@ -10,7 +10,8 @@ Write the report in this order. Keep it short. Give numbers, not adjectives.
 3. **Devices**: one line for each device: instance, name, vendor, model, firmware, address.
 4. **Findings**: one line for each finding: device, object, finding, evidence, fix, who applies the fix.
 5. **Overrides**: the objects at a manual priority, with the value and the priority.
-6. **Alarms**: the active alarms and the events that are not acknowledged.
+6. **Alarms**: the active alarms, the events that are not acknowledged, and the destinations of each
+   Notification Class.
 7. **Not read**: the devices and objects that did not answer, with the error.
 
 ## Findings
@@ -27,3 +28,6 @@ Write the report in this order. Keep it short. Give numbers, not adjectives.
 | override | A commandable object has a value at a flagged priority. | Ask the owner of the site if the override must stay. Never relinquish it without approval. |
 | out of service | `out-of-service` is true: the value does not come from the equipment. | Ask why. It is often left after a test. |
 | fault | `status-flags` has fault, or `reliability` is not `no-fault-detected`. | Check the sensor, the wiring or the configuration. |
+| no destination | A Notification Class has an empty `recipient-list`: its alarms reach nobody. | Ask who must receive them. |
+| broadcast destination | A destination is a broadcast address: each alarm goes to every host of the subnet. | Give the address of the alarm server. |
+| unknown destination | Nobody knows the recipient. | Ask the owner of the site. Never remove it without approval. |

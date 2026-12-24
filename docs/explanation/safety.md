@@ -15,7 +15,7 @@ test network first. BACnet/SC adds TLS and certificates: the command supports it
 
 Most commands only read: `discover`, `read`, `props`, `objects`, `priority`, `watch`, `trend`, `alarms`,
 `schedule show`, `file get`, `survey`, `audit`, `snapshot`, `diff`, `probe`, `ede export`, `doctor`. These commands
-change a device: `write`, `relinquish`, `ack`, `schedule set`, `file put`, `create`, `delete`, `time-sync` (without
+change a device: `write`, `relinquish`, `ack`, `recipients add`, `recipients remove`, `schedule set`, `file put`, `create`, `delete`, `time-sync` (without
 `--check`), `dcc`, `reinit`, `backup`, `restore`, `checkout` and `undo`. For each change, the command goes through
 the same steps, in this order:
 
@@ -34,7 +34,7 @@ the same steps, in this order:
 A procedure of several requests, such as `checkout`, `backup` or `restore`, shows its whole plan and asks one
 question. Each of its requests still goes to the audit trail. When it stops on a failure or on Ctrl+C, it ends the
 procedure on the device: `checkout` relinquishes its commands, `backup` sends end-backup, `restore` sends
-abort-restore. `undo` writes back the values before the changes of a session, through the same steps.
+abort-restore. `undo` writes back the values before a session, through the same steps. It does not send the values in between.
 
 ## No priority by default
 
@@ -112,7 +112,7 @@ output, its logs or the audit trail.
 
 ## Related pages
 
-- [Use a site profile](../guides/use-a-site-profile.md): the default priority and the read-only lock.
+- [Use a site profile](../how-to/use-a-site-profile.md): the default priority and the read-only lock.
 - [Output](../reference/output.md#audit-trail): the fields of the audit trail.
 - [Skills](../reference/skills.md): what the agent skills contain.
 - [MCP server](../reference/mcp.md): the tools and their limits.

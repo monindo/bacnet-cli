@@ -1,5 +1,6 @@
 package com.monindo.protocol.bacnet.cli.mcp;
 
+import com.monindo.protocol.bacnet.cli.Threads;
 import com.monindo.protocol.bacnet.cli.config.SecureFiles;
 import com.monindo.protocol.bacnet.cli.json.Json;
 import com.monindo.protocol.bacnet.cli.json.JsonException;
@@ -194,11 +195,7 @@ public final class McpServer {
     private final String version;
     private final Path files;
     private final Clock clock;
-    private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "bacnet-mcp-call");
-        t.setDaemon(true);
-        return t;
-    });
+    private final ExecutorService worker = Executors.newSingleThreadExecutor(Threads.daemon("bacnet-mcp-call"));
     private final Map<String, Pending> calls = new ConcurrentHashMap<>();
     private final AtomicInteger active = new AtomicInteger();
     private volatile boolean legacy;
@@ -684,7 +681,7 @@ public final class McpServer {
             }
             args.addAll(call.options());
             if (call.points().isPresent()) {
-                points = files.resolve("points-" + hex() + ".yaml");
+                points = files.resolve("points-" + randomSuffix() + ".yaml");
                 try {
                     SecureFiles.directories(files);
                     SecureFiles.write(points, call.points().get());
@@ -747,6 +744,14 @@ public final class McpServer {
             send(response(id, result(modern, r)));
         } catch (IOException e) {
             send(response(id, result(modern, toolError(Text.oneLine(String.valueOf(e.getMessage()))))));
+        } catch (RuntimeException e) {
+            // A defect: without an answer, the client would wait for this call for ever.
+            trace.accept("mcp: " + tool.name() + ": " + Text.oneLine(String.valueOf(e)));
+            if (!stop.get()) {
+                send(response(id, result(modern, toolError("internal error: " + e.getClass().getSimpleName()
+                        + (approval == null ? "" : "; the change may have been sent: read the value before you try "
+                        + "again")))));
+            }
         } finally {
             if (points != null) {
                 try {
@@ -811,7 +816,7 @@ public final class McpServer {
 
     /** Writes a large result to a file, and gives a summary with the path. */
     private Map<String, Object> file(String text, Object parsed) throws IOException {
-        Path f = files.resolve("result-" + STAMP.format(clock.instant()) + "-" + hex() + ".json");
+        Path f = files.resolve("result-" + STAMP.format(clock.instant()) + "-" + randomSuffix() + ".json");
         try {
             SecureFiles.directories(files);
             SecureFiles.write(f, text);
@@ -965,7 +970,7 @@ public final class McpServer {
         return sb.toString();
     }
 
-    private static String hex() {
+    private static String randomSuffix() {
         return String.format("%08x", RANDOM.nextInt());
     }
 }

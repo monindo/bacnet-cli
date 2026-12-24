@@ -2,6 +2,8 @@ package com.monindo.protocol.bacnet.cli.serve;
 
 import com.monindo.protocol.bacnet.BACnetValue;
 import com.monindo.protocol.bacnet.ObjectIdentifier;
+import com.monindo.protocol.bacnet.cli.CliException;
+import com.monindo.protocol.bacnet.cli.Threads;
 import com.monindo.protocol.bacnet.cli.json.JsonException;
 import com.monindo.protocol.bacnet.cli.json.JsonReader;
 import com.monindo.protocol.bacnet.cli.output.Text;
@@ -57,11 +59,7 @@ final class Feeds implements AutoCloseable {
     private final Consumer<String> out;
     private final IntFunction<Optional<BACnetServer>> servers;
     private final Semaphore slots;
-    private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(r -> {
-        Thread t = new Thread(r, "bacnet-serve-timer");
-        t.setDaemon(true);
-        return t;
-    });
+    private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(Threads.daemon("bacnet-serve-timer"));
     private final ExecutorService work = Executors.newThreadPerTaskExecutor(
             Thread.ofVirtual().name("bacnet-serve-source-", 0).factory());
     private final Map<Writes.Key, Job> jobs = new ConcurrentHashMap<>();
@@ -400,7 +398,7 @@ final class Feeds implements AutoCloseable {
         Optional<ObjectIdentifier> id;
         try {
             id = Optional.of(ObjectNames.identifier(name));
-        } catch (RuntimeException e) {
+        } catch (CliException e) { // not an object identifier: a point name
             id = Optional.empty();
         }
         Optional<Job> j = id.map(i -> jobs.get(new Writes.Key(device, i)));

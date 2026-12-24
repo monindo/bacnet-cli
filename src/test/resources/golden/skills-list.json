@@ -4,9 +4,10 @@
   "skills": [
     {
       "name": "bacnet-cli",
-      "description": "Use the bacnet command to find BACnet/IP and BACnet/SC devices, read and change their values, follow values, read trend logs, alarms, schedules and files, audit a site, take snapshots, export and check EDE files, and simulate devices. Use it for any task about a BACnet device, a building automation point (such as analog-input,1 or present-value), a BACnet site, or the bacnet command.",
+      "description": "Use the bacnet command to find BACnet/IP and BACnet/SC devices, read and change their values, follow values, read trend logs, alarms, schedules and files, receive alarm and event notifications and manage their recipients, audit a site, take snapshots, export and check EDE files, and simulate devices. Use it for any task about a BACnet device, a building automation point (such as analog-input,1 or present-value), a BACnet site, or the bacnet command.",
       "files": [
         "bacnet-cli/SKILL.md",
+        "bacnet-cli/references/events.md",
         "bacnet-cli/references/objects.md",
         "bacnet-cli/references/priorities.md",
         "bacnet-cli/references/status.md",
@@ -16,7 +17,7 @@
     },
     {
       "name": "bacnet-troubleshoot",
-      "description": "Find why a BACnet device does not answer, or why the bacnet command finds no device: the network interface, the broadcast address, the UDP port, BBMDs and foreign-device registration, NAT, network numbers and routers, timeouts, APDU size and segmentation, BACnet/SC hubs and certificates. Use it when discover finds nothing, when a read gives exit code 3, or when a device answers with an abort.",
+      "description": "Find why a BACnet device does not answer, or why the bacnet command finds no device: the network interface, the broadcast address, the UDP port, BBMDs and foreign-device registration, NAT, network numbers and routers, timeouts, APDU size and segmentation, BACnet/SC hubs and certificates. Use it when discover finds nothing, when a read gives exit code 3, when a device answers with an abort, or when no alarm notification arrives.",
       "files": [
         "bacnet-troubleshoot/SKILL.md",
         "bacnet-troubleshoot/references/checks.md",
@@ -34,7 +35,7 @@
     },
     {
       "name": "bacnet-survey",
-      "description": "Survey a BACnet site read-only and write a short report: the devices, the networks and routers, the overrides left at a manual priority, the objects out of service or in fault, the active alarms, the clocks, and a snapshot to compare later. Use it before a handover, at the start of a job on a site that you do not know, or when the human asks what is on the network.",
+      "description": "Survey a BACnet site read-only and write a short report: the devices, the networks and routers, the overrides left at a manual priority, the objects out of service or in fault, the active alarms and who receives them, the clocks, and a snapshot to compare later. Use it before a handover, at the start of a job on a site that you do not know, or when the human asks what is on the network.",
       "files": [
         "bacnet-survey/SKILL.md",
         "bacnet-survey/references/report.md",

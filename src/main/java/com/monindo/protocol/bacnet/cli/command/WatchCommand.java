@@ -97,7 +97,6 @@ public final class WatchCommand extends BaseCommand {
         return SCHEMA;
     }
 
-    /** The subscriber of one object: writes a line for each update. */
     /** The end of the watch: the last monitor ends, or {@code --count} values are printed. */
     private static final class Finish {
         private final CountDownLatch latch = new CountDownLatch(1);
@@ -134,6 +133,7 @@ public final class WatchCommand extends BaseCommand {
         }
     }
 
+    /** The subscriber of one object: writes a line for each update. */
     private final class Printer implements Flow.Subscriber<ValueUpdate> {
         private final OutputFormat format;
         private final Values.Labels labels;

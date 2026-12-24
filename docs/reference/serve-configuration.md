@@ -1,4 +1,4 @@
-# serve configuration
+# Configuration of serve
 
 `bacnet serve FILE` publishes BACnet devices from a YAML file. This page gives every key of the file, the values that
 the sources accept, the variables of the programs, the lines that `serve` writes and its metrics. The options of the
@@ -54,12 +54,13 @@ devices:
 | `objects` | the objects of `device`: a list, 1 to 10000 | required without `gateway` |
 | `gateway` | a gateway device with a virtual network (below) | none |
 | `devices` | with `gateway`: a list of 1 to 1000 entries, each with `device` and `objects` | required with `gateway` |
-| `writes.allow-from` | the IP addresses that may write, at most 32 | empty: every write is refused |
+| `writes.allow-from` | the IP addresses that may write, at most 32. It has no effect over BACnet/SC: a node of a hub has no IP address | empty: every write is refused |
+| `writes.allow-secure-connect` | `true`: over BACnet/SC, every node that the hub accepts may write. It has no effect over BACnet/IP | `false`: every write over BACnet/SC is refused |
 | `state-dir` | an existing directory: each device keeps its accepted writes in `<instance>.state.json` | none: writes are lost at the stop |
 | `limits` | the limits of the sources and programs (below) | the defaults below |
 | `network` | the network settings, as in a site profile | the site profile, then the defaults |
 | `foreign-device` | registration with a BBMD, as in a site profile | the site profile |
-| `secure-connect` | BACnet/SC, as in a site profile; relative paths start at the directory of the file | the site profile |
+| `secure-connect` | BACnet/SC, as in a site profile; relative paths start at the directory of the file. The device then has a Network Port object, `network-port,1`, and the File objects 1 to 4 for its certificates, all read-only | the site profile |
 
 The global options of the command (`--bind`, `--port`, `--broadcast`, `--bbmd`, `--sc-profile`) come before the
 sections of the file. A section of the file takes the place of the same section of the site profile. The keys of
@@ -222,7 +223,7 @@ A generator changes the value of an analog input at each period, between `min` a
 
 A write needs two locks:
 
-1. The address of the client is in `writes.allow-from`.
+1. The address of the client is in `writes.allow-from`. Over BACnet/SC, `writes.allow-secure-connect` is `true`.
 2. The object is `writable: true`, the property is Present_Value, and the priority is in `priorities`.
 
 The server refuses every other write with `security`/`write-access-denied`. A value outside `min` and `max` is
@@ -230,6 +231,10 @@ refused with `property`/`value-out-of-range`. A write without a priority has pri
 
 BACnet/IP has no authentication: a device on the network can send a request with another address. Use
 `writes.allow-from` on a network that you trust.
+
+Over BACnet/SC, `serve` cannot tell the nodes of a hub apart: a node chooses its own VMAC. The hub decides who connects,
+with the certificates that it trusts. So `allow-secure-connect` allows all the nodes of the hub, or none. A device
+behind a router on another network cannot write.
 
 ## on-write
 
@@ -297,12 +302,22 @@ an answer, except the first line of standard error, with its control characters 
 | `start:`, `mode:`, `device N:`, `writes:`, `state:` | at the start |
 | `metrics: http://…/metrics` | at the start, with `--metrics` |
 | `reload: …` | at the start, then at each reload |
+| `hub: …; next try in …` | when no BACnet/SC hub answers at the start |
 | `running: stop with Ctrl+C` | when the devices answer |
 | `source: device N, OBJECT: RELIABILITY: CAUSE` | when the Reliability of a source changes |
 | `on-write: device N, OBJECT: CAUSE; the write is refused` | when an `on-write` program fails |
 | `stdin: …` | for a refused line, for lines over the rate, at the end of the input |
 | `event: …` | for each event of the servers: writes accepted and refused, state changes |
 | `stopped` | at the end |
+
+## Start over BACnet/SC
+
+When no hub answers at the start, `serve` tries again after 1 second, then waits twice as long each time, at most 60
+seconds. With `--duration`, it stops with exit code 1 when the time is over. No device answers and no source runs before
+the connection.
+
+`serve` stops at once, with exit code 1, when it cannot read a certificate or a key, or when one side refuses the
+certificate of the other. After the start, a lost connection is opened again.
 
 ## Reload
 
@@ -321,6 +336,12 @@ an answer, except the first line of standard error, with its control characters 
 
 `serve --metrics ADDRESS:PORT` answers `GET /metrics` with Prometheus text. It has no authentication. Give a loopback
 address, or an address of a management network.
+
+This computer can always read the metrics. An address that is not loopback needs `--metrics-allow-from`. Name each
+client, or its network, such as `192.0.2.50` or `192.0.2.0/24`, at most 32. Every other client gets the status 403.
+
+The endpoint answers one request at a time. A client that takes more than 5
+seconds loses its connection.
 
 | Metric | Type | Value |
 |---|---|---|

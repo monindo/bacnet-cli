@@ -131,7 +131,9 @@ public final class ServeConfigReader {
         Optional<SiteProfile.ForeignDeviceSettings> fd = root.map("foreign-device").map(SiteProfile::foreignDevice);
         Optional<SiteProfile.ScSettings> sc = root.map("secure-connect").map(SiteProfile::secureConnect);
         List<InetAddress> allowFrom = new ArrayList<>();
-        root.map("writes").ifPresent(w -> {
+        Optional<YamlMap> writes = root.map("writes");
+        boolean allowSecureConnect = writes.flatMap(w -> w.bool("allow-secure-connect")).orElse(false);
+        writes.ifPresent(w -> {
             List<YamlValue> from = w.list("allow-from");
             if (from.size() > Limits.MAX_ALLOW_WRITE) {
                 throw w.error("writes.allow-from: at most " + Limits.MAX_ALLOW_WRITE + " addresses");
@@ -153,7 +155,8 @@ public final class ServeConfigReader {
         });
         Bounds bounds = root.map("limits").map(this::bounds).orElse(Bounds.DEFAULT);
         root.noOtherKeys();
-        ServeConfig config = new ServeConfig(file, gateway, devices, network, fd, sc, allowFrom, stateDir, bounds);
+        ServeConfig config = new ServeConfig(file, gateway, devices, network, fd, sc, allowFrom,
+                allowSecureConnect, stateDir, bounds);
         for (Device d : devices) {
             ServedObjects.build(d);
         }

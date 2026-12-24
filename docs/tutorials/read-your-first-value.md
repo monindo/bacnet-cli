@@ -316,6 +316,6 @@ site 'desk' deleted; there is no default site now
 
 ## Next steps
 
-- Use the command on a real network: [Use a site profile](../guides/use-a-site-profile.md).
-- Learn why the command asks before a change: [Safety rules](../concepts/safety.md).
+- Use the command on a real network: [Use a site profile](../how-to/use-a-site-profile.md).
+- Learn why the command asks before a change: [Safety rules](../explanation/safety.md).
 - See every command and option: [Command reference](../reference/commands.md).

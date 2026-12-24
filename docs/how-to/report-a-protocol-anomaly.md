@@ -1,8 +1,8 @@
 # Report a protocol anomaly
 
-When a device gives an answer that the command cannot decode, or works with other tools but not with `bacnet`,
-collect the evidence and send it to the maintainers of the BACnet libraries. Two reports help them: an anomaly
-report and a probe report. Both are JSON, and both leave out the texts and the addresses of the site.
+Use this guide when `bacnet` cannot decode the answer of a device, or when the device works with other tools only.
+Collect the evidence and send it to the maintainers of the BACnet libraries. Two reports help them: an anomaly report
+and a probe report. Both are JSON, and both leave out the texts and the addresses of the site.
 
 ## Get an anomaly report
 

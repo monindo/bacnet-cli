@@ -26,13 +26,14 @@ import java.util.Set;
  * @param foreignDevice the {@code foreign-device} section, as in a site profile
  * @param secureConnect the {@code secure-connect} section, as in a site profile
  * @param allowFrom the requesters whose writes the devices may accept; empty: every write is refused
+ * @param allowSecureConnect whether every node that the BACnet/SC hub accepts may write; no effect on another network
  * @param stateDir the directory that keeps the accepted writes across restarts
  * @param bounds the limits of the sources and scripts
  */
 public record ServeConfig(Path file, Optional<Gateway> gateway, List<Device> devices,
         Optional<SiteProfile.Network> network, Optional<SiteProfile.ForeignDeviceSettings> foreignDevice,
-        Optional<SiteProfile.ScSettings> secureConnect, List<InetAddress> allowFrom, Optional<Path> stateDir,
-        Bounds bounds) {
+        Optional<SiteProfile.ScSettings> secureConnect, List<InetAddress> allowFrom, boolean allowSecureConnect,
+        Optional<Path> stateDir, Bounds bounds) {
 
     /**
      * Copies the lists.

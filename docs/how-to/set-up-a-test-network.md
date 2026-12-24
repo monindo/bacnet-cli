@@ -104,4 +104,4 @@ bacnet --sc-profile node-1.yaml read 4194302 network-port,1 sc-hub-function-conn
 - [Reach devices on another subnet](reach-devices-on-another-subnet.md): use a BBMD of a site.
 - [Configuration files](../reference/configuration.md#bacnetsc-settings): the BACnet/SC settings of a node.
 - [Commands](../reference/commands.md): every option of `bbmd run`, `sc hub` and `sc cert`.
-- [Safety](../concepts/safety.md#test-networks): why these commands are for test networks.
+- [Safety](../explanation/safety.md#test-networks): why these commands are for test networks.

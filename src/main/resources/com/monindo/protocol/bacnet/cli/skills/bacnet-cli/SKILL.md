@@ -1,6 +1,6 @@
 ---
 name: bacnet-cli
-description: "Use the bacnet command to find BACnet/IP and BACnet/SC devices, read and change their values, follow values, read trend logs, alarms, schedules and files, audit a site, take snapshots, export and check EDE files, and simulate devices. Use it for any task about a BACnet device, a building automation point (such as analog-input,1 or present-value), a BACnet site, or the bacnet command."
+description: "Use the bacnet command to find BACnet/IP and BACnet/SC devices, read and change their values, follow values, read trend logs, alarms, schedules and files, receive alarm and event notifications and manage their recipients, audit a site, take snapshots, export and check EDE files, and simulate devices. Use it for any task about a BACnet device, a building automation point (such as analog-input,1 or present-value), a BACnet site, or the bacnet command."
 license: MIT-0
 compatibility: "Needs the bacnet command (or java -jar with the bacnet-cli jar) and a network path to the BACnet devices."
 metadata:
@@ -17,7 +17,7 @@ to call it safely and how to read its output.
 Obey these rules in every task.
 
 1. Never send a change to a device without the explicit approval of the human for that change. These commands
-   send changes: `write`, `relinquish`, `ack`, `schedule set`, `file put`, `create`, `delete`, `time-sync`
+   send changes: `write`, `relinquish`, `ack`, `recipients add`, `recipients remove`, `schedule set`, `file put`, `create`, `delete`, `time-sync`
    (without `--check`), `dcc`, `reinit`, `backup`, `restore`, `checkout` and `undo`. An approval of one change
    does not approve the next one.
 2. Before you ask for approval, run the command with `--dry-run` and show its output. It gives the device, the
@@ -95,11 +95,16 @@ bacnet --read-only --output jsonl watch 1001 ai:1 ai:2 --duration 5m
 ```
 bacnet --read-only --output json trend 1001 tl:1 --last 100
 bacnet --read-only --output json alarms 1001
+bacnet --read-only --output json enrollments 1001
+bacnet --read-only --output json recipients show 1001 10
+bacnet --read-only --output jsonl listen --duration 5m
 bacnet --read-only --output json schedule show 1001 schedule:1
 bacnet --read-only --output json time-sync 1001 --check
 bacnet --read-only --output json routers
 bacnet --read-only file get 1001 file:1 config.bin
 ```
+
+For alarm and event notifications, and for who receives them, see [references/events.md](references/events.md).
 
 The other skills of this command:
 
@@ -157,6 +162,7 @@ bacnet sim --ede ede --prefix plant --device 1001
 
 ## References
 
+- [references/events.md](references/events.md): alarms, event notifications and their recipients.
 - [references/objects.md](references/objects.md): object types and their properties.
 - [references/priorities.md](references/priorities.md): the priority array and the use of each priority.
 - [references/status.md](references/status.md): status flags, reliability and event states.

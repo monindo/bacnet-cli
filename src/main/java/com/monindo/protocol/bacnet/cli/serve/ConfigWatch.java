@@ -1,5 +1,6 @@
 package com.monindo.protocol.bacnet.cli.serve;
 
+import com.monindo.protocol.bacnet.cli.Threads;
 import com.monindo.protocol.bacnet.cli.config.Limits;
 import java.io.IOException;
 import java.io.InputStream;
@@ -28,11 +29,7 @@ public final class ConfigWatch implements AutoCloseable {
 
     private final Path file;
     private final Runnable action;
-    private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(r -> {
-        Thread t = new Thread(r, "bacnet-serve-watch");
-        t.setDaemon(true);
-        return t;
-    });
+    private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(Threads.daemon("bacnet-serve-watch"));
     private byte[] applied;
     private byte[] seen;
 

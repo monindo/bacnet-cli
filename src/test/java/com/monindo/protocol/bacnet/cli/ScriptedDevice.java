@@ -2,6 +2,11 @@ package com.monindo.protocol.bacnet.cli;
 
 import com.monindo.protocol.bacnet.BACnetAddress;
 import com.monindo.protocol.bacnet.BACnetValue;
+import com.monindo.protocol.bacnet.TimeStamp;
+import com.monindo.protocol.bacnet.NotifyType;
+import com.monindo.protocol.bacnet.EventType;
+import com.monindo.protocol.bacnet.EventState;
+import com.monindo.protocol.bacnet.apdu.AlarmEventCodec;
 import com.monindo.protocol.bacnet.ObjectIdentifier;
 import com.monindo.protocol.bacnet.ObjectType;
 import com.monindo.protocol.bacnet.PropertyIdentifier;
@@ -167,6 +172,16 @@ public final class ScriptedDevice implements AutoCloseable {
     /** The state of backup and restore. */
     public int backupState() {
         return backupState;
+    }
+
+    /** Broadcasts an unconfirmed event notification about an analog value that went above its high limit. */
+    public void announceAlarm(int objectInstance, String message) throws IOException {
+        AlarmEventCodec.EventNotificationData n = new AlarmEventCodec.EventNotificationData(7, device,
+                new ObjectIdentifier(ObjectType.ANALOG_VALUE, objectInstance), new TimeStamp.OfSequenceNumber(1), 10,
+                100, EventType.OUT_OF_RANGE, BACnetValue.CharacterString.of(message), NotifyType.ALARM, true,
+                EventState.NORMAL, EventState.HIGH_LIMIT, List.of());
+        send(new Apdu.UnconfirmedRequest(ServiceChoice.UNCONFIRMED_EVENT_NOTIFICATION,
+                AlarmEventCodec.encodeEventNotification(n, 480)), null);
     }
 
     private static String key(ObjectIdentifier o, long p, OptionalLong index) {

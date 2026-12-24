@@ -96,6 +96,10 @@ public final class Limits {
 
     /** {@code serve}: the devices behind one gateway. */
     public static final int SERVE_DEVICES = 1000;
+    /** The first wait of {@code serve} before it tries an absent BACnet/SC hub again; it doubles each time. */
+    public static final Duration SERVE_HUB_RETRY = Duration.ofSeconds(1);
+    /** The longest wait of {@code serve} between two tries of an absent BACnet/SC hub. */
+    public static final Duration MAX_SERVE_HUB_RETRY = Duration.ofSeconds(60);
     /** {@code serve}: the objects of one device. */
     public static final int SERVE_OBJECTS = 10_000;
     /** {@code serve}: the programs that run at once, for the sources and for the writes each. */
@@ -128,6 +132,10 @@ public final class Limits {
     public static final Duration SERVE_EXEC_TIMEOUT = Duration.ofSeconds(5);
     /** {@code serve}: the longest request of an {@code http} source. */
     public static final Duration SERVE_HTTP_TIMEOUT = Duration.ofSeconds(10);
+    /** {@code serve}: the most values of {@code --metrics-allow-from}. */
+    public static final int MAX_METRICS_READERS = 32;
+    /** {@code serve}: the longest request of a client of {@code --metrics}. */
+    public static final Duration SERVE_METRICS_TIMEOUT = Duration.ofSeconds(5);
     /** {@code serve}: the shortest timeout of a source or of {@code on-write}. */
     public static final Duration MIN_SERVE_TIMEOUT = Duration.ofMillis(100);
     /** {@code serve}: the longest timeout of a source. */
@@ -215,6 +223,7 @@ public final class Limits {
             new Row("`serve`: run of an `exec` source (`timeout`)", "5s", "100ms to 10m"),
             new Row("`serve`: request of an `http` source (`timeout`)", "10s", "100ms to 10m"),
             new Row("`serve`: run of an `on-write` program (`timeout`)", "2s", "100ms to 55s"),
+            new Row("`serve`: one request of a client of `--metrics`", "5s", ""),
             new Row("`serve`: arguments of one program", "64, each at most 4096 characters", ""),
             new Row("`serve`: records of one Trend Log (`buffer`)", "1440", "1 to 10000"),
             new Row("records read by one `trend` (`--limit`)", "100000", "1 to 10000000"),

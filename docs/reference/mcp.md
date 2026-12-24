@@ -2,7 +2,7 @@
 
 `bacnet mcp` serves the tools of the command to an AI agent with the Model Context Protocol (MCP). The tools are
 read-only. With `--allow-write`, two more tools change the objects that the site profile lists. The setup is in
-[Connect an AI agent with MCP](../guides/connect-an-ai-agent-with-mcp.md).
+[Connect an AI agent with MCP](../how-to/connect-an-ai-agent-with-mcp.md).
 
 ## Protocol
 

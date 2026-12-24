@@ -31,10 +31,11 @@ The next good value clears the fault. A source that fails, then works again, nee
 BACnet/IP has no authentication. A device that can send a packet to `serve` can send a WriteProperty, and it can
 give another address as its source. So a write to `serve` needs two locks, and each lock is in the file:
 
-1. `writes.allow-from` names the workstations that may write.
+1. `writes.allow-from` names the workstations that may write. Over BACnet/SC, `writes.allow-secure-connect` allows the
+   nodes of the hub.
 2. `writable: true` names the objects that a client may write.
 
-An empty `writes.allow-from`, or no writable object, refuses every write. A mistake in one lock does not open
+A closed first lock, or no writable object, refuses every write. A mistake in one lock does not open
 everything: an address in `writes.allow-from` cannot write an input, and a writable object cannot be written from
 any other address. `priorities`, `min` and `max` narrow the writes more.
 

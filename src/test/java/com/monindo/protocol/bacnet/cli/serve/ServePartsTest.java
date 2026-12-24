@@ -230,6 +230,38 @@ class ServePartsTest {
     }
 
     @Test
+    void aProgramThatWritesMuchOnStandardErrorEnds() throws Exception {
+        Path noisy = script("noisy.sh", "echo first >&2; head -c 300000 /dev/zero >&2; echo 21.5");
+        Scripts.Result r = Scripts.run(List.of(noisy.toString()), Map.of("PATH", "/usr/bin:/bin"), new byte[0],
+                Duration.ofSeconds(5), 1024);
+        assertThat(r.timedOut()).isFalse();
+        assertThat(r.ok()).isTrue();
+        assertThat(r.text()).isEqualTo("21.5\n");
+        assertThat(r.error()).isEqualTo("first");
+    }
+
+    @Test
+    void aClientThatStopsInItsRequestDoesNotBlockTheMetrics() throws Exception {
+        try (MetricsEndpoint m = MetricsEndpoint.start(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0),
+                List.of(), () -> "up 1\n"); java.net.Socket stalled = new java.net.Socket()) {
+            stalled.connect(m.address());
+            stalled.getOutputStream().write("GET /metr".getBytes(StandardCharsets.US_ASCII));
+            stalled.setSoTimeout(9_000);
+            Thread.sleep(200); // the endpoint reads the stalled request first
+            for (int i = 0; i < 2; i++) {
+                try (java.net.Socket s = new java.net.Socket()) {
+                    s.connect(m.address());
+                    s.setSoTimeout(9_000);
+                    s.getOutputStream().write("GET /metrics HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
+                            .getBytes(StandardCharsets.US_ASCII));
+                    assertThat(new String(s.getInputStream().readAllBytes(), StandardCharsets.US_ASCII))
+                            .startsWith("HTTP/1.1 200").endsWith("up 1\n");
+                }
+            }
+        }
+    }
+
+    @Test
     void anInterruptedRunKillsTheProgram() throws Exception {
         Path slow = script("slow.sh", "sleep 30");
         CountDownLatch done = new CountDownLatch(1);
@@ -339,7 +371,7 @@ class ServePartsTest {
     @Test
     void theMetricsEndpointAnswersGetOfMetricsOnly() throws Exception {
         try (MetricsEndpoint m = MetricsEndpoint.start(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0),
-                () -> "bacnet_serve_up 1\n")) {
+                List.of(), () -> "bacnet_serve_up 1\n")) {
             HttpClient client = HttpClient.newHttpClient();
             String at = "http://127.0.0.1:" + m.address().getPort();
             HttpResponse<String> get = client.send(HttpRequest.newBuilder(URI.create(at + "/metrics")).build(),

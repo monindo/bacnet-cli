@@ -1,5 +1,6 @@
 package com.monindo.protocol.bacnet.cli.ui;
 
+import com.monindo.protocol.bacnet.cli.Threads;
 import com.monindo.protocol.bacnet.cli.config.SecureFiles;
 import com.monindo.protocol.bacnet.cli.json.Json;
 import com.monindo.protocol.bacnet.cli.json.JsonException;
@@ -178,11 +179,7 @@ public final class UiServer implements AutoCloseable {
             throw new IllegalArgumentException("the explorer listens on a loopback address only");
         }
         HttpServer http = HttpServer.create(listen, 16);
-        ExecutorService executor = Executors.newSingleThreadExecutor(r -> {
-            Thread th = new Thread(r, "bacnet-ui");
-            th.setDaemon(true);
-            return th;
-        });
+        ExecutorService executor = Executors.newSingleThreadExecutor(Threads.daemon("bacnet-ui"));
         UiServer server;
         try {
             server = new UiServer(http, executor, runner, info, clock, trace, files);

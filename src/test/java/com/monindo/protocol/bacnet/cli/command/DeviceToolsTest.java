@@ -67,6 +67,7 @@ class DeviceToolsTest {
                 LocalObject.file(1, "Config").content("line one\nline two\n".getBytes(StandardCharsets.UTF_8))
                         .maxFileSize(4096).build(),
                 LocalObject.trendLog(1, "Supply log").bufferSize(50).build(),
+                LocalObject.analogValue(2, "Setpoint").presentValue(5f).writable().build(),
                 LocalObject.analogValue(1, "Alarm point").eventReporting(LocalObject.EventReporting.alarm(1,
                         EventType.OUT_OF_RANGE, 100)).build());
     }
@@ -315,6 +316,59 @@ class DeviceToolsTest {
         assertThat(nothing.code()).isEqualTo(6);
         assertThat(nothing.err()).contains("holds another value now");
         assertThat(audit()).extracting(l -> l.get("command")).containsExactly("write", "write", "undo", "undo");
+    }
+
+    /** Puts the last lines of the audit trail in one session. */
+    private void oneSession(String id, int count) throws Exception {
+        Path f = site.state().resolve(AuditTrail.FILE);
+        List<String> lines = new ArrayList<>(Files.readAllLines(f));
+        for (int i = lines.size() - count; i < lines.size(); i++) {
+            lines.set(i, lines.get(i).replaceAll("\"session\":\"[^\"]+\"", "\"session\":\"" + id + "\""));
+        }
+        Files.write(f, lines);
+    }
+
+    private void write(String object, String value, String... options) {
+        List<String> args = new ArrayList<>(List.of("--yes", "write", Integer.toString(OTHER), object, value));
+        args.addAll(List.of(options));
+        CliRun r = site.run(args.toArray(String[]::new));
+        assertThat(r.code()).as(r.err()).isZero();
+    }
+
+    private float otherValue(ObjectType type, int instance) {
+        return ((BACnetValue.Real) other.presentValue(new ObjectIdentifier(type, instance))).value();
+    }
+
+    @Test
+    void undoSendsOneWriteStraightToTheValueBeforeTheSession() throws Exception {
+        write("analog-value,2", "6");
+        write("analog-value,2", "7");
+        write("analog-output,1", "10", "--priority", "8");
+        write("analog-output,1", "20", "--priority", "8");
+        oneSession("one", 4);
+        CliRun undo = site.run("--yes", "undo", "--session", "one");
+        assertThat(undo.code()).as(undo.err()).isZero();
+        assertThat(otherValue(ObjectType.ANALOG_VALUE, 2)).isEqualTo(5f);
+        assertThat(otherValue(ObjectType.ANALOG_OUTPUT, 1)).isZero();
+        assertThat(audit()).hasSize(6);
+
+        // A session that ends where it started needs no write.
+        write("analog-value,2", "6");
+        write("analog-value,2", "5");
+        oneSession("two", 2);
+        CliRun none = site.run("--yes", "undo", "--session", "two");
+        assertThat(none.code()).as(none.err()).isZero();
+        assertThat(none.err()).contains("Nothing was sent");
+        assertThat(audit()).hasSize(8);
+
+        // Someone wrote the first value of the session again: it is not a value of the session any more.
+        write("analog-value,2", "6");
+        write("analog-value,2", "7");
+        oneSession("three", 2);
+        write("analog-value,2", "6");
+        CliRun changed = site.run("--yes", "undo", "--session", "three");
+        assertThat(changed.code()).isEqualTo(6);
+        assertThat(otherValue(ObjectType.ANALOG_VALUE, 2)).isEqualTo(6f);
     }
 
     @Test

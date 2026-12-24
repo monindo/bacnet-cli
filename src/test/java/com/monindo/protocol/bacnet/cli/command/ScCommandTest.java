@@ -8,6 +8,7 @@ import com.monindo.protocol.bacnet.cli.json.JsonReader;
 import com.monindo.protocol.bacnet.cli.sc.TestCertificates;
 import java.io.ByteArrayInputStream;
 import java.net.InetAddress;
+import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -158,7 +159,8 @@ class ScCommandTest {
 
     /** The length of the last element of a PKCS#8 key, the OCTET STRING with the SEC 1 key, without its header. */
     private static int sec1Length(byte[] pkcs8) {
-        for (int i = pkcs8.length - 2; i > 0; i--) {
+        // From the start: a random key can hold the same three octets as the header.
+        for (int i = 0; i < pkcs8.length - 2; i++) {
             if (pkcs8[i] == 0x04 && (pkcs8[i + 1] & 0xff) == pkcs8.length - i - 2 && pkcs8[i + 2] == 0x30) {
                 return pkcs8.length - i - 2;
             }
@@ -199,6 +201,189 @@ class ScCommandTest {
         assertThat(end.out()).contains("\"event\":\"stopped\"");
         assertThat(InetAddress.getLoopbackAddress()).isNotNull();
         assertThat(new String(Files.readAllBytes(profile), StandardCharsets.UTF_8)).contains("device-uuid");
+    }
+
+    /** Starts a hub on a free port of loopback and gives its address. */
+    private String startHub() throws Exception {
+        assertThat(site.run("sc", "cert", certs.toString(), "hub=127.0.0.1", "client", "server").code()).isZero();
+        TestSite.Running hub = site.start("--output", "jsonl", "sc", "hub", "--listen", "127.0.0.1:0",
+                certs.resolve("hub.pem").toString(), certs.resolve("hub-key.pem").toString(), "--ca",
+                certs.resolve("ca.pem").toString(), "--duration", "60s");
+        assertThat(hub.waitFor("\"event\":\"started\"")).as("the hub starts").isTrue();
+        Matcher m = Pattern.compile("wss://127\\.0\\.0\\.1:[0-9]+").matcher(hub.out().toString());
+        assertThat(m.find()).isTrue();
+        return m.group();
+    }
+
+    /** The BACnet/SC settings of a node, in one line of YAML. */
+    private String settings(String hub, String node) {
+        return "{ hubs: [\"" + hub + "\"], certificate: " + certs.resolve(node + ".pem") + ", key: { file: "
+                + certs.resolve(node + "-key.pem") + " }, ca: [" + certs.resolve("ca.pem") + "], device-uuid: "
+                + UUID.randomUUID() + " }\n";
+    }
+
+    private Path profile(String hub, String node) throws Exception {
+        return Files.writeString(dir.resolve(node + ".yaml"), settings(hub, node));
+    }
+
+    private static void running(TestSite.Running r) throws Exception {
+        if (!r.waitFor("running:")) {
+            CliRun failed = r.end();
+            throw new AssertionError("exit " + failed.code() + ": " + failed.err());
+        }
+    }
+
+    @Test
+    void serveIsADeviceBehindTheHubAndRefusesWrites() throws Exception {
+        String hub = startHub();
+        Path file = Files.writeString(dir.resolve("serve.yaml"), """
+                device: { instance: 4104, name: Served }
+                writes: { allow-from: [127.0.0.1] }
+                objects:
+                  - { id: "analog-value,1", name: Level, value: 5, writable: true }
+                secure-connect: """ + " " + settings(hub, "server"));
+        TestSite.Running serve = site.start("serve", file.toString(), "--duration", "60s");
+        running(serve);
+        String client = profile(hub, "client").toString();
+        CliRun r = site.runWithoutTimeouts("--sc-profile", client, "read", "4104", "av:1");
+        assertThat(r.code()).as(r.err()).isZero();
+        assertThat(r.out()).contains("5.0");
+        r = site.runWithoutTimeouts("--sc-profile", client, "read", "4104", "network-port,1", "object-name");
+        assertThat(r.code()).as(r.err()).isZero();
+        r = site.runWithoutTimeouts("--sc-profile", client, "write", "4104", "av:1", "6", "--priority", "16",
+                "--yes");
+        assertThat(r.code()).as("a requester behind a hub has no IP address").isEqualTo(4);
+        assertThat(r.err()).contains("write-access-denied");
+        serve.interrupt();
+        assertThat(serve.out().toString()).contains("start: BACnet/SC, hub " + hub, "stopped");
+    }
+
+    /** Starts serve behind the hub with writes.allow-secure-connect, and writes to the device from a client. */
+    private void writeOverSecureConnect(String device, String config) throws Exception {
+        String hub = startHub();
+        Path file = Files.writeString(dir.resolve("serve.yaml"), config + "writes: { allow-secure-connect: true }\n"
+                + "secure-connect: " + settings(hub, "server"));
+        TestSite.Running serve = site.start("serve", file.toString(), "--duration", "60s");
+        running(serve);
+        String client = profile(hub, "client").toString();
+        CliRun r = site.runWithoutTimeouts("--sc-profile", client, "write", device, "av:1", "6", "--priority", "16",
+                "--yes");
+        assertThat(r.code()).as(r.err()).isZero();
+        r = site.runWithoutTimeouts("--sc-profile", client, "read", device, "av:1");
+        assertThat(r.out()).contains("6.0");
+        r = site.runWithoutTimeouts("--sc-profile", client, "write", device, "av:2", "6", "--priority", "16",
+                "--yes");
+        assertThat(r.code()).as("the second lock: av:2 is not writable").isEqualTo(4);
+        assertThat(serve.out().toString()).contains("writes: permitted from every node of the BACnet/SC hub");
+        serve.interrupt();
+    }
+
+    private static final String TWO_VALUES = """
+              - { id: "analog-value,1", name: Level, value: 5, writable: true }
+              - { id: "analog-value,2", name: Fixed, value: 5 }
+            """;
+
+    @Test
+    void aNodeOfTheHubWritesWhenTheFileAllowsIt() throws Exception {
+        writeOverSecureConnect("4104", "device: { instance: 4104, name: Served }\nobjects:\n" + TWO_VALUES);
+    }
+
+    @Test
+    void aNodeOfTheHubWritesToADeviceBehindTheGatewayWhenTheFileAllowsIt() throws Exception {
+        writeOverSecureConnect("4101", "gateway: { instance: 4000, name: Gateway, network: 1, virtual-network: 4001 }\n"
+                + "devices:\n  - device: { instance: 4101, name: Room 101 }\n    objects:\n"
+                + TWO_VALUES.indent(4));
+    }
+
+    private Path served(String hub) throws Exception {
+        return Files.writeString(dir.resolve("serve.yaml"), "device: { instance: 4104, name: Served }\nobjects:\n"
+                + TWO_VALUES + "secure-connect: " + settings(hub, "server"));
+    }
+
+    @Test
+    void serveWaitsForAnAbsentHub() throws Exception {
+        assertThat(site.run("sc", "cert", certs.toString(), "hub=127.0.0.1", "client", "server").code()).isZero();
+        int port;
+        try (ServerSocket free = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            port = free.getLocalPort();
+        }
+        String hub = "wss://127.0.0.1:" + port;
+        TestSite.Running serve = site.start("serve", served(hub).toString(), "--duration", "60s");
+        assertThat(serve.waitFor("next try in 2s")).as(serve.out().toString()).isTrue();
+        site.start("sc", "hub", "--listen", "127.0.0.1:" + port, certs.resolve("hub.pem").toString(),
+                certs.resolve("hub-key.pem").toString(), "--ca", certs.resolve("ca.pem").toString(), "--duration",
+                "60s");
+        running(serve);
+        assertThat(serve.out().toString()).contains("hub: no BACnet/SC hub connection").doesNotContain("stopped");
+        CliRun r = site.runWithoutTimeouts("--sc-profile", profile(hub, "client").toString(), "read", "4104", "av:1");
+        assertThat(r.code()).as(r.err()).isZero();
+        serve.interrupt();
+    }
+
+    @Test
+    void theWaitForAnAbsentHubEndsWithTheProcessOrTheDuration() throws Exception {
+        assertThat(site.run("sc", "cert", certs.toString(), "server").code()).isZero();
+        String file = served("wss://127.0.0.1:1").toString();
+        TestSite.Running serve = site.start("serve", file);
+        assertThat(serve.waitFor("next try in")).as(serve.out().toString()).isTrue();
+        serve.interrupt();
+        CliRun end = serve.end();
+        assertThat(end.code()).isZero();
+        assertThat(end.out()).endsWith("stopped\n");
+        CliRun r = site.runWithoutTimeouts("serve", file, "--duration", "2s");
+        assertThat(r.code()).isEqualTo(1);
+        assertThat(r.err()).contains("no BACnet/SC hub connection");
+    }
+
+    @Test
+    void serveStopsAtOnceWhenTheHubHasACertificateOfAnotherAuthority() throws Exception {
+        String hub = startHub();
+        Path other = dir.resolve("other");
+        assertThat(site.run("sc", "cert", other.toString(), "server").code()).isZero();
+        String mine = settings(hub, "server").replace(certs.toString(), other.toString());
+        Path file = Files.writeString(dir.resolve("serve.yaml"), "device: { instance: 4104, name: Served }\nobjects:\n"
+                + TWO_VALUES + "secure-connect: " + mine);
+        CliRun r = site.runWithoutTimeouts("serve", file.toString(), "--duration", "60s");
+        assertThat(r.code()).isEqualTo(1);
+        assertThat(r.err()).contains("device 4104 cannot start: no BACnet/SC hub connection");
+        assertThat(r.out()).doesNotContain("next try");
+    }
+
+    @Test
+    void theGatewayOfServeRoutesFromTheHub() throws Exception {
+        String hub = startHub();
+        Path file = Files.writeString(dir.resolve("serve.yaml"), """
+                gateway: { instance: 4000, name: Gateway, network: 1, virtual-network: 4001 }
+                devices:
+                  - device: { instance: 4101, name: Room 101 }
+                    objects:
+                      - { id: "analog-value,1", name: Level, value: 5 }
+                secure-connect: """ + " " + settings(hub, "server"));
+        TestSite.Running serve = site.start("serve", file.toString(), "--duration", "60s");
+        running(serve);
+        String client = profile(hub, "client").toString();
+        CliRun r = site.runWithoutTimeouts("--sc-profile", client, "read", "4101", "av:1");
+        assertThat(r.code()).as(r.err()).isZero();
+        assertThat(r.out()).contains("5.0");
+        r = site.runWithoutTimeouts("--sc-profile", client, "read", "4000", "network-port,1", "network-number");
+        assertThat(r.code()).as(r.err()).isZero();
+        assertThat(r.out()).contains("\"value\":1}");
+        serve.interrupt();
+    }
+
+    @Test
+    void simIsADeviceBehindTheHub() throws Exception {
+        String ede = dir.resolve("ede").toString();
+        try (TestSite source = new TestSite(dir.resolve("source"))) {
+            assertThat(source.run("ede", "export", "6001", "--dir", ede, "--prefix", "Plant").code()).isZero();
+        }
+        String hub = startHub();
+        TestSite.Running sim = site.start("--sc-profile", profile(hub, "server").toString(), "sim", "--ede", ede,
+                "--prefix", "Plant", "--device", "6001", "--duration", "60s");
+        running(sim);
+        CliRun r = site.runWithoutTimeouts("--sc-profile", profile(hub, "client").toString(), "read", "6001", "ai:1");
+        assertThat(r.code()).as(r.err()).isZero();
+        sim.interrupt();
     }
 
     @Test

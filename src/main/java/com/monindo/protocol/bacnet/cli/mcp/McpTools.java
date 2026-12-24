@@ -152,7 +152,8 @@ public final class McpTools {
                                     + "the size of the array.", 0, 0xFFFF_FFFFL))),
             new Tool("read_multiple", "Read many points",
                     "Read many points of one device in few requests. Each point is an object and a property "
-                            + "(default: present-value).",
+                            + "(default: present-value). Gives one result for each point. A point that fails does "
+                            + "not stop the others; the result is then partial.",
                     List.of("read"), false, List.of(
                             text("device", true, DEVICE),
                             new Arg("points", Kind.POINTS, true, "The points: a list of {object, property}.",
@@ -196,7 +197,9 @@ public final class McpTools {
                             duration("poll", "--poll", "The interval of the reads when the device refuses COV, 1s "
                                     + "to 1d. Default: 10s."))),
             new Tool("trend", "Read a trend log",
-                    "Read the records of a Trend Log object with ReadRange, in pages.",
+                    "Read the records of a Trend Log object with ReadRange, in pages: the records of a time range "
+                            + "(from, to), the last ones (last), or else all of them, up to limit. Gives the time, "
+                            + "kind, value and status flags of each record, and says when the result is truncated.",
                     List.of("trend"), false, List.of(
                             text("device", true, DEVICE),
                             text("object", true, "The Trend Log object: trend-log,1, tl:1 or its name."),

@@ -151,7 +151,6 @@ final class PointValues {
                 "the output is not a state of the object"));
     }
 
-    /** A number for the object: scaled for an analog object, 0 or 1 for a binary one, a state number otherwise. */
     /** The number as a whole number, when it is one and fits a {@code long}. */
     private static Optional<Long> whole(double d) {
         if (!Double.isFinite(d)) {
@@ -164,6 +163,7 @@ final class PointValues {
         }
     }
 
+    /** A number for the object: scaled for an analog object, 0 or 1 for a binary one, a state number otherwise. */
     private static Reading numeric(Shape shape, double d, double scale, double offset) {
         if (shape.analog()) {
             double v = d * scale + offset;

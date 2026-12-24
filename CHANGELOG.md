@@ -6,6 +6,37 @@ page on GitHub, with how to get the files and how to verify them.
 The CLI has the version number of the BACnet libraries that it is released with. Until version 1.0, the commands,
 their options and their outputs can change between versions.
 
+## 0.2.0 - 2026-12-24
+
+- New `listen`: it shows each alarm and event notification that devices send to this computer.
+- New `recipients show`, `recipients add` and `recipients remove`: they show and change the destinations of a
+  Notification Class. `add` refuses a broadcast address.
+- New `enrollments`: it lists the objects of a device that report events. Many devices do not execute this optional
+  service.
+- New guide `docs/how-to/receive-alarm-notifications.md`. The agent skills also cover alarm notifications: run
+  `bacnet skills update` in each project that has them.
+- `serve` and `sim` now start over BACnet/SC. In version 0.1.4, both stopped at the start with an internal error.
+- Over BACnet/SC, `serve` waits for a hub that does not answer, and tries again after 1 to 60 seconds. A refused
+  certificate stops it at once.
+- Security: over BACnet/SC, `serve` refuses every write by default. `writes.allow-secure-connect: true` lets every node
+  of the hub write the `writable` objects.
+- Breaking, security: `serve --metrics` on an address that is not loopback now needs `--metrics-allow-from`. Name each
+  client or network that can read the metrics.
+- Security: a client of `serve --metrics` that takes more than 5 seconds loses its connection. Before, it could block
+  the other clients.
+- Security: in CSV output, a text that a spreadsheet could run as a formula gets a `'` in front. Numbers do not change.
+- `undo` now writes the value from before the session once. Before, a property written several times could keep a value
+  from the middle of the session.
+- `serve` continues when a program writes much text to standard error, and when a reload fails unexpectedly.
+- `mcp` now answers with an error after an unexpected failure. Before, the agent waited for an answer.
+- `serve --check` in JSON has the new field `allowWriteSecureConnect`.
+- Container: `container/Dockerfile` pins its base image by digest. `container/smoke.sh` tests an image.
+- The guide `docs/how-to/run-serve-as-a-service.md` has hardening options, the limits of a published port, and the
+  command to pull an image.
+- The README tells how to install and upgrade the command with Homebrew, on a Mac with Apple Silicon.
+- The pages of `docs/guides/` are now in `docs/how-to/`, and those of `docs/concepts/` in `docs/explanation/`. Links to
+  the old paths no longer work.
+
 ## 0.1.4 - 2026-12-21
 
 The first release. It has:

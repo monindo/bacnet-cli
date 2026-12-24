@@ -7,9 +7,10 @@ import com.monindo.protocol.bacnet.ObjectType;
 import com.monindo.protocol.bacnet.cli.CliException;
 import com.monindo.protocol.bacnet.cli.ExitCode;
 import com.monindo.protocol.bacnet.cli.Network;
+import com.monindo.protocol.bacnet.cli.Threads;
 import com.monindo.protocol.bacnet.cli.config.NetworkSettings;
+import com.monindo.protocol.bacnet.cli.output.EventLines;
 import com.monindo.protocol.bacnet.cli.output.Text;
-import com.monindo.protocol.bacnet.diagnostics.DiagnosticEvent;
 import com.monindo.protocol.bacnet.node.BACnetNode;
 import com.monindo.protocol.bacnet.node.VirtualNetwork;
 import com.monindo.protocol.bacnet.server.BACnetServer;
@@ -23,6 +24,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -47,24 +49,17 @@ public final class Simulation implements AutoCloseable {
     static final double DEFAULT_MAX = 100;
 
     private final Consumer<String> out;
+    private final EventLines eventLines;
     private final List<Runnable> closers = new ArrayList<>();
     private final AtomicBoolean closed = new AtomicBoolean();
     /** One thread for the callbacks of every node, so that close can wait for the last event before "stopped". */
-    private final ExecutorService events = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "bacnet-sim-events");
-        t.setDaemon(true);
-        return t;
-    });
+    private final ExecutorService events = Executors.newSingleThreadExecutor(Threads.daemon("bacnet-sim-events"));
     private volatile ScheduledExecutorService scheduler;
     private volatile AnalogSteps steps;
-    /** The events of the start, held until the report lines are written: at most {@value #HELD_EVENTS}. */
-    private final List<String> held = new ArrayList<>();
-    private boolean reported;
-    private int dropped;
-    private static final int HELD_EVENTS = 64;
 
     private Simulation(Consumer<String> out) {
         this.out = out;
+        this.eventLines = new EventLines(out);
     }
 
     /**
@@ -113,7 +108,7 @@ public final class Simulation implements AutoCloseable {
                     settings.name().or(d::name).orElseThrow(), d.model(), settings);
             d.description().ifPresent(node::description);
             first = node(node);
-            servers.add(device(first, d, settings));
+            servers.add(device(first, d, settings, b -> SecurePort.add(b, ns, OptionalInt.empty())));
         } else {
             SimSettings.Gateway g = settings.gateway().get();
             VirtualNetwork virtual = VirtualNetwork.builder(g.virtualNetwork()).build();
@@ -121,19 +116,21 @@ public final class Simulation implements AutoCloseable {
             first = node(identity(build(network, ns).networkNumber(g.network()).routeTo(virtual),
                     settings.instance(), g.name(), devices.isEmpty() ? SimSettings.MODEL_NAME
                             : devices.get(0).model(), settings));
-            BACnetServer gateway = BACnetServer.builder().node(first).diagnosticListener(this::event).build();
+            BACnetServer.Builder own = BACnetServer.builder().node(first).diagnosticListener(eventLines::event);
+            SecurePort.add(own, ns, OptionalInt.of(g.network()));
+            BACnetServer gateway = own.build();
             closers.add(gateway::close);
             startServer(gateway, settings.instance());
             for (SimDevice d : devices) {
                 BACnetNode.Builder node = identity(BACnetNode.builder().virtualNetwork(virtual), d.instance(),
                         d.name().orElse("device " + d.instance()), d.model(), settings);
                 d.description().ifPresent(node::description);
-                servers.add(device(node(node), d, settings));
+                servers.add(device(node(node), d, settings, b -> { }));
             }
         }
         report(devices, settings, ns, first.localAddress());
         settings.generator().ifPresent(kind -> startGenerator(kind, settings, devices, servers));
-        releaseEvents();
+        eventLines.release();
     }
 
     private static BACnetNode.Builder build(Network network, NetworkSettings ns) {
@@ -158,17 +155,19 @@ public final class Simulation implements AutoCloseable {
     private BACnetNode.Builder identity(BACnetNode.Builder node, int instance, String name, String model,
             SimSettings settings) {
         return node.device(instance, name).vendor(settings.vendorId(), SimSettings.VENDOR_NAME)
-                .modelName(model).diagnosticListener(this::event)
+                .modelName(model).diagnosticListener(eventLines::event)
                 .anomalyReports(settings.anomalyReports()).callbackExecutor(events);
     }
 
-    /** Builds and starts the server of one device of the set, with its objects, its write policy and its store. */
-    private BACnetServer device(BACnetNode node, SimDevice d, SimSettings settings) {
-        BACnetServer.Builder builder = BACnetServer.builder().node(node).diagnosticListener(this::event);
+    /** Builds and starts the server of one device of the set, with its objects, write policy, store and port. */
+    private BACnetServer device(BACnetNode node, SimDevice d, SimSettings settings,
+            Consumer<BACnetServer.Builder> port) {
+        BACnetServer.Builder builder = BACnetServer.builder().node(node).diagnosticListener(eventLines::event);
         if (!settings.allowWrite().isEmpty()) {
             builder.writePolicy(WritePolicy.fromAddresses(new LinkedHashSet<>(settings.allowWrite())));
         }
         settings.stateDir().ifPresent(dir -> builder.stateStore(new FileStateStore(dir, d.instance())));
+        port.accept(builder);
         BACnetServer server = builder.build();
         closers.add(server::close);
         try {
@@ -244,45 +243,13 @@ public final class Simulation implements AutoCloseable {
             }
         }
         steps = g;
-        ScheduledExecutorService s = Executors.newSingleThreadScheduledExecutor(r -> {
-            Thread t = new Thread(r, "bacnet-sim-generator");
-            t.setDaemon(true);
-            return t;
-        });
+        ScheduledExecutorService s = Executors.newSingleThreadScheduledExecutor(Threads.daemon("bacnet-sim-generator"));
         scheduler = s;
         long period = settings.period().toMillis();
         s.scheduleAtFixedRate(g::step, period, period, TimeUnit.MILLISECONDS);
         out.accept("generator: " + kind + (kind == Generator.REPLAY ? " of " + settings.replay().size() + " values"
                 : "") + " on " + g.size() + " analog inputs, every "
                 + com.monindo.protocol.bacnet.cli.config.Durations.format(settings.period()));
-    }
-
-    private void event(DiagnosticEvent e) {
-        String line = "event: " + e.time() + " " + e.kind().severity() + " " + e.kind() + " "
-                + e.optionalPeer().map(Object::toString).orElse("-") + " " + Text.oneLine(e.detail());
-        synchronized (held) {
-            if (!reported) {
-                if (held.size() < HELD_EVENTS) {
-                    held.add(line);
-                } else {
-                    dropped++;
-                }
-                return;
-            }
-        }
-        out.accept(line);
-    }
-
-    /** Writes the events of the start, after the report lines, then lets the next events go out at once. */
-    private void releaseEvents() {
-        synchronized (held) {
-            held.forEach(out);
-            if (dropped > 0) {
-                out.accept("event: " + dropped + " more events during the start, not shown");
-            }
-            held.clear();
-            reported = true;
-        }
     }
 
     /**
@@ -297,24 +264,14 @@ public final class Simulation implements AutoCloseable {
         ScheduledExecutorService s = scheduler;
         if (s != null) {
             s.shutdownNow();
-            await(s);
+            Threads.await(s);
         }
         for (int i = closers.size() - 1; i >= 0; i--) {
             closers.get(i).run();
         }
         events.shutdown();
-        await(events);
-        releaseEvents();
+        Threads.await(events);
+        eventLines.release();
         out.accept("stopped");
-    }
-
-    private static void await(ExecutorService executor) {
-        try {
-            if (!executor.awaitTermination(1, TimeUnit.SECONDS)) {
-                executor.shutdownNow();
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
     }
 }

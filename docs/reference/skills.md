@@ -1,7 +1,7 @@
 # Skills
 
 The agent skills that the `bacnet` command ships, where `bacnet skills` writes them, and how it keeps your changes.
-To install them, see [Install agent skills](../guides/install-agent-skills.md).
+To install them, see [Install agent skills](../how-to/install-agent-skills.md).
 
 ## The skills
 

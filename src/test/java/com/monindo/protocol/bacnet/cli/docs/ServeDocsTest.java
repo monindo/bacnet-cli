@@ -71,7 +71,7 @@ class ServeDocsTest {
     @Test
     void theGuideGivesTheDockerfileOfTheRepository() throws IOException {
         Path base = Kb.basedir();
-        String guide = Files.readString(base.resolve("docs/guides/run-serve-as-a-service.md"), StandardCharsets.UTF_8);
+        String guide = Files.readString(base.resolve("docs/how-to/run-serve-as-a-service.md"), StandardCharsets.UTF_8);
         int start = guide.indexOf("```dockerfile\n") + "```dockerfile\n".length();
         String block = guide.substring(start, guide.indexOf("```", start));
         assertThat(block).isEqualTo(Files.readString(base.resolve("container/Dockerfile"), StandardCharsets.UTF_8));

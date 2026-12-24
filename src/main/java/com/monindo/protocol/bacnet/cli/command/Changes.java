@@ -69,16 +69,7 @@ final class Changes {
         if (format == OutputFormat.JSON) {
             List<Object> list = new ArrayList<>();
             for (Change c : plan) {
-                Map<String, Object> m = new LinkedHashMap<>();
-                m.put("device", c.device().instance());
-                m.put("address", c.address().map(SiteCache::address).orElse(null));
-                m.put("object", Values.object(c.object()));
-                m.put("property", c.property().property().name());
-                m.put("index", c.property().arrayIndex().isPresent() ? c.property().arrayIndex().getAsLong() : null);
-                m.put("priority", c.priority().map(Priority::level).orElse(null));
-                m.put("before", c.before().map(Values::json).orElse(null));
-                m.put("value", Values.json(c.value()));
-                list.add(m);
+                list.add(json(c));
             }
             Map<String, Object> doc = new LinkedHashMap<>();
             doc.put("schema", schema);
@@ -91,6 +82,25 @@ final class Changes {
         for (Change c : plan) {
             context.println((dryRun ? "dry run, not sent: " : "sent: ") + SafetyGate.describe(c));
         }
+    }
+
+    /**
+     * One change in a JSON document.
+     *
+     * @param c the change
+     * @return the fields, in their order; the caller can remove one
+     */
+    static Map<String, Object> json(Change c) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("device", c.device().instance());
+        m.put("address", c.address().map(SiteCache::address).orElse(null));
+        m.put("object", Values.object(c.object()));
+        m.put("property", c.property().property().name());
+        m.put("index", c.property().arrayIndex().isPresent() ? c.property().arrayIndex().getAsLong() : null);
+        m.put("priority", c.priority().map(Priority::level).orElse(null));
+        m.put("before", c.before().map(Values::json).orElse(null));
+        m.put("value", Values.json(c.value()));
+        return m;
     }
 
     /**

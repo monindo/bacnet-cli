@@ -59,6 +59,23 @@ metadata:
 
 7. **Report.** Give the points that passed, the points that failed with what was read, and the points not run.
 
+## Check an alarm from the trigger to the acknowledgement
+
+Each step that changes a device needs the approval of the human. A limit change can raise a real alarm at the
+operator station: tell the people who watch it.
+
+1. Read the object: `present-value`, `high-limit`, `notification-class`, `event-enable`, `limit-enable`,
+   `time-delay`. Write down each value that you will change.
+2. Read the destinations: `bacnet recipients show 1001 <class>`. To see the notifications, add this computer (see
+   the `bacnet-cli` skill, references/events.md).
+3. Start `bacnet --output jsonl listen --duration 10m` in a second terminal.
+4. Trigger the alarm with the change that the human chose, such as a `high-limit` below the present value.
+5. Wait for `time-delay`. Then check the notification: object, `toState`, class and priority.
+6. Check `bacnet alarms 1001`. When the human asks for it, acknowledge:
+   `bacnet --dry-run ack 1001 ai:1 to-offnormal`, approval, `--yes`.
+7. Write each value of step 1 back. Check that a `normal` notification arrives.
+8. Remove the destination that you added.
+
 ## Read the result
 
 - Exit code 0: every point passed, and every command was relinquished.

@@ -1,0 +1,7 @@
+# The device of container/smoke.sh after the reload: Level has another value. No client may write.
+device: { instance: 4100, name: Container smoke test }
+network: { bind: 0.0.0.0, broadcast: 255.255.255.255 }
+state-dir: /var/lib/bacnet
+objects:
+  - { id: "analog-value,1", name: Level, value: 42 }
+  - { id: "analog-value,2", name: Setpoint, value: 7, writable: true }

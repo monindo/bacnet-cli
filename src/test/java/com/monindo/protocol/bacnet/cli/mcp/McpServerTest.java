@@ -181,6 +181,21 @@ class McpServerTest {
     }
 
     @Test
+    void aCommandThatThrowsStillGetsAnAnswer() throws Exception {
+        try (McpTestClient c = McpTestClient.server(args -> {
+            throw new IllegalStateException("defect");
+        }, dir)) {
+            c.initialize();
+            for (int i = 0; i < 2; i++) {
+                Map<String, Object> r = c.call("survey", Map.of());
+                assertThat(r).containsEntry("isError", true);
+                assertThat((String) map(list(r.get("content")).get(0)).get("text"))
+                        .contains("internal error: IllegalStateException").doesNotContain("defect");
+            }
+        }
+    }
+
+    @Test
     void readMultipleGivesTheCommandAFileOfPoints() throws Exception {
         List<String> seen = new ArrayList<>();
         McpServer.Runner runner = args -> {

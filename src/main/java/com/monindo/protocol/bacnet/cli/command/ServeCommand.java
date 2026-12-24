@@ -6,6 +6,7 @@ import com.monindo.protocol.bacnet.cli.Context;
 import com.monindo.protocol.bacnet.cli.ExitCode;
 import com.monindo.protocol.bacnet.cli.config.Addresses;
 import com.monindo.protocol.bacnet.cli.config.Durations;
+import com.monindo.protocol.bacnet.cli.config.IpNetwork;
 import com.monindo.protocol.bacnet.cli.config.Limits;
 import com.monindo.protocol.bacnet.cli.config.NetworkSettings;
 import com.monindo.protocol.bacnet.cli.http.MetricsEndpoint;
@@ -15,6 +16,7 @@ import com.monindo.protocol.bacnet.cli.output.Table;
 import com.monindo.protocol.bacnet.cli.output.Text;
 import com.monindo.protocol.bacnet.cli.output.Values;
 import com.monindo.protocol.bacnet.cli.serve.ConfigWatch;
+import com.monindo.protocol.bacnet.cli.serve.HubAbsentException;
 import com.monindo.protocol.bacnet.cli.serve.Serve;
 import com.monindo.protocol.bacnet.cli.serve.ServeCheck;
 import com.monindo.protocol.bacnet.cli.serve.ServeConfig;
@@ -28,6 +30,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -67,6 +70,11 @@ public final class ServeCommand extends BaseCommand {
             + "Default: no metrics.")
     private String metrics;
 
+    @Option(names = "--metrics-allow-from", paramLabel = "ADDRESS", description = "A client address or network, such "
+            + "as 192.0.2.0/24, that may read the metrics; repeat it, at most 32 times. Needed when --metrics is not "
+            + "a loopback address. This computer may always read them.")
+    private List<String> metricsAllowFrom = new ArrayList<>();
+
     @Option(names = "--duration", paramLabel = "DURATION", converter = DurationConverter.class,
             description = "Stop after this time, 1s to 30d. Default: run until Ctrl+C.")
     private Duration duration;
@@ -100,17 +108,24 @@ public final class ServeCommand extends BaseCommand {
                         + "--duration");
             }
             ServeConfig config = ServeConfigReader.read(path);
-            network(config);
-            return check(config, format);
+            return check(config, network(config).secureConnect().isPresent(), format);
         }
         context.format("serve", RUN_OUTPUTS);
         if (duration != null && !Durations.within(duration, Limits.MIN_SIM_DURATION, Limits.MAX_SIM_DURATION)) {
             throw new CliException(ExitCode.USAGE, "--duration: must be 1s to 30d");
         }
         InetSocketAddress metricsAddress = metrics == null ? null : metricsAddress(metrics);
+        List<IpNetwork> readers = IpNetwork.option(metricsAllowFrom, "--metrics-allow-from");
+        if (metricsAddress == null && !readers.isEmpty()) {
+            throw new CliException(ExitCode.USAGE, "--metrics-allow-from goes with --metrics");
+        }
+        if (metricsAddress != null && readers.isEmpty() && !metricsAddress.getAddress().isLoopbackAddress()) {
+            throw new CliException(ExitCode.USAGE, "--metrics: an address that is not loopback needs "
+                    + "--metrics-allow-from, because the metrics have no authentication");
+        }
         ServeConfig config = ServeConfigReader.read(path);
         NetworkSettings ns = network(config);
-        return run(path, config, ns, metricsAddress);
+        return run(path, config, ns, metricsAddress, readers);
     }
 
     private NetworkSettings network(ServeConfig config) {
@@ -125,10 +140,59 @@ public final class ServeCommand extends BaseCommand {
         return Addresses.socket(text, 0, "--metrics");
     }
 
-    private int run(Path path, ServeConfig config, NetworkSettings ns, InetSocketAddress metricsAddress)
-            throws InterruptedException {
-        Serve serve = Serve.start(config, context.host().network(), ns, context.host().environment(),
-                context.host().stdin(), context::println, context.options().anomalyReports());
+    private static String writers(ServeConfig config, boolean secure) {
+        if (secure) {
+            return config.allowSecureConnect() ? "permitted from every node of the BACnet/SC hub" : "refused";
+        }
+        return config.allowFrom().isEmpty() ? "refused" : "permitted from " + config.allowFrom().size() + " addresses";
+    }
+
+    /**
+     * Starts {@code serve}. When no BACnet/SC hub answers, it tries again with a longer wait each time, until the end
+     * of {@code --duration}.
+     *
+     * @return the running {@code serve}, or empty when the process stops during a wait
+     */
+    private Optional<Serve> start(ServeConfig config, NetworkSettings ns, long begin) throws InterruptedException {
+        CountDownLatch stop = new CountDownLatch(1);
+        Runnable unhook = context.host().onShutdown("bacnet-serve-wait", stop::countDown);
+        try {
+            Duration wait = Limits.SERVE_HUB_RETRY;
+            while (true) {
+                try {
+                    return Optional.of(Serve.start(config, context.host().network(), ns, context.host().environment(),
+                            context.host().stdin(), context::println, context.options().anomalyReports()));
+                } catch (HubAbsentException e) {
+                    if (duration != null && remaining(begin) <= wait.toNanos()) {
+                        throw new CliException(ExitCode.INTERNAL, e.getMessage());
+                    }
+                    context.println("hub: " + e.getMessage() + "; next try in " + Durations.format(wait));
+                    if (stop.await(wait.toNanos(), TimeUnit.NANOSECONDS)) {
+                        context.println("stopped");
+                        return Optional.empty();
+                    }
+                    Duration next = wait.multipliedBy(2);
+                    wait = next.compareTo(Limits.MAX_SERVE_HUB_RETRY) > 0 ? Limits.MAX_SERVE_HUB_RETRY : next;
+                }
+            }
+        } finally {
+            unhook.run();
+        }
+    }
+
+    /** The nanoseconds that {@code --duration} leaves. */
+    private long remaining(long begin) {
+        return duration.toNanos() - (System.nanoTime() - begin);
+    }
+
+    private int run(Path path, ServeConfig config, NetworkSettings ns, InetSocketAddress metricsAddress,
+            List<IpNetwork> readers) throws InterruptedException {
+        long begin = System.nanoTime();
+        Optional<Serve> first = start(config, ns, begin);
+        if (first.isEmpty()) {
+            return ExitCode.SUCCESS.code();
+        }
+        Serve serve = first.get();
         MetricsEndpoint endpoint = null;
         ConfigWatch watcher = null;
         LinkedBlockingQueue<String> reloads = new LinkedBlockingQueue<>(1);
@@ -137,7 +201,7 @@ public final class ServeCommand extends BaseCommand {
         try {
             if (metricsAddress != null) {
                 try {
-                    endpoint = MetricsEndpoint.start(metricsAddress, serve::metrics);
+                    endpoint = MetricsEndpoint.start(metricsAddress, readers, serve::metrics);
                 } catch (IOException e) {
                     throw new CliException(ExitCode.USAGE, "--metrics: " + metricsAddress + " cannot be bound: "
                             + Text.oneLine(String.valueOf(e.getMessage())));
@@ -159,7 +223,7 @@ public final class ServeCommand extends BaseCommand {
             context.println("running: stop with Ctrl+C");
             if (duration == null) {
                 never.await();
-            } else if (!never.await(duration.toMillis(), TimeUnit.MILLISECONDS)) {
+            } else if (!never.await(remaining(begin), TimeUnit.NANOSECONDS)) {
                 context.trace("the duration of " + Durations.format(duration) + " is over");
             }
         } finally {
@@ -193,15 +257,20 @@ public final class ServeCommand extends BaseCommand {
             while (true) {
                 String why = requests.take();
                 context.println("reload: " + why);
-                ServeConfig next;
                 try {
-                    next = ServeConfigReader.read(path);
-                    network(next);
-                } catch (CliException e) {
-                    context.println("reload: refused: " + Text.oneLine(e.getMessage()));
-                    continue;
+                    ServeConfig next;
+                    try {
+                        next = ServeConfigReader.read(path);
+                        network(next);
+                    } catch (CliException e) {
+                        context.println("reload: refused: " + Text.oneLine(e.getMessage()));
+                        continue;
+                    }
+                    serve.reload(next);
+                } catch (RuntimeException e) {
+                    // A defect must not end this thread: the later requests would then be ignored.
+                    context.println("reload: failed: " + e.getClass().getSimpleName() + "; restart serve");
                 }
-                serve.reload(next);
             }
         } catch (InterruptedException e) {
             // stopped
@@ -219,7 +288,7 @@ public final class ServeCommand extends BaseCommand {
         return Values.plain(v);
     }
 
-    private int check(ServeConfig config, OutputFormat format) throws InterruptedException {
+    private int check(ServeConfig config, boolean secure, OutputFormat format) throws InterruptedException {
         List<ServeCheck.Row> rows = ServeCheck.run(config, context.host().environment());
         boolean faults = rows.stream().anyMatch(ServeCheck.Row::fault);
         if (format == OutputFormat.JSON) {
@@ -249,6 +318,7 @@ public final class ServeCommand extends BaseCommand {
             }
             doc.put("devices", devices);
             doc.put("allowWriteFrom", config.allowFrom().stream().map(InetAddress::getHostAddress).toList());
+            doc.put("allowWriteSecureConnect", config.allowSecureConnect());
             List<Object> sources = new ArrayList<>();
             for (ServeCheck.Row r : rows) {
                 Map<String, Object> m = new LinkedHashMap<>();
@@ -273,8 +343,7 @@ public final class ServeCommand extends BaseCommand {
             long objects = config.devices().stream().mapToLong(d -> d.objects().size()).sum();
             context.note(config.devices().size() + " devices, " + objects + " objects, " + rows.size()
                     + " sources, " + rows.stream().filter(ServeCheck.Row::fault).count() + " faults; writes "
-                    + (config.allowFrom().isEmpty() ? "refused" : "permitted from " + config.allowFrom().size()
-                    + " addresses"));
+                    + writers(config, secure));
         }
         return faults ? ExitCode.PARTIAL.code() : ExitCode.SUCCESS.code();
     }

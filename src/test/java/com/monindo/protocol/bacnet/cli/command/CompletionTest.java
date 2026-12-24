@@ -70,7 +70,7 @@ class CompletionTest {
         Files.writeString(dir.resolve("probe.bash"), probe);
         String out = run(dir, "bash", "probe.bash");
         assertThat(out.lines().toList()).contains(
-                "bacnet re => read reinit relinquish restore",
+                "bacnet re => read recipients reinit relinquish restore",
                 "bacnet ede  => check diff export",
                 "bacnet --site pl => plant",
                 "bacnet --output j => json jsonl",

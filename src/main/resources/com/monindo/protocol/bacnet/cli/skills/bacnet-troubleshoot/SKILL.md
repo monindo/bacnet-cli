@@ -1,6 +1,6 @@
 ---
 name: bacnet-troubleshoot
-description: "Find why a BACnet device does not answer, or why the bacnet command finds no device: the network interface, the broadcast address, the UDP port, BBMDs and foreign-device registration, NAT, network numbers and routers, timeouts, APDU size and segmentation, BACnet/SC hubs and certificates. Use it when discover finds nothing, when a read gives exit code 3, or when a device answers with an abort."
+description: "Find why a BACnet device does not answer, or why the bacnet command finds no device: the network interface, the broadcast address, the UDP port, BBMDs and foreign-device registration, NAT, network numbers and routers, timeouts, APDU size and segmentation, BACnet/SC hubs and certificates. Use it when discover finds nothing, when a read gives exit code 3, when a device answers with an abort, or when no alarm notification arrives."
 license: MIT-0
 compatibility: "Needs the bacnet command. Use it with the bacnet-cli skill, which gives the safety rules and the names."
 metadata:
@@ -87,6 +87,25 @@ commands and their output. [references/checks.md](references/checks.md) gives th
 10. **Check BACnet/SC.** The computer connects to a hub with a certificate. `doctor` gives the dates of each
     certificate and checks the private key. A certificate out of date, a certificate of the wrong authority, or
     a hub that refuses the device stops the connection.
+
+## No alarm notification arrives
+
+Do these steps in this order. Each step is read-only.
+
+1. **Did the event happen?** Run `bacnet alarms 1001`, and read `event-state`, `event-enable`, `time-delay` and
+   `reliability` of the object. A limit alarm also needs `limit-enable`. A state that does not change sends
+   nothing.
+2. **Which class?** Read `notification-class` of the object. Check that this Notification Class exists.
+3. **Who receives it?** Run `bacnet recipients show 1001 <class>`. Check the address and the UDP port of this
+   computer, the transitions, the days and the time window. The device uses its own clock for them: run
+   `bacnet time-sync 1001 --check`.
+4. **Is somebody listening?** `listen` must run on the port of the entry. A firewall must let UDP in.
+5. **Confirmed destination?** Some devices send no confirmed notification to an address that they did not learn
+   before. Propose an unconfirmed destination.
+6. **Device destination?** The device must find that device with Who-Is. `bacnet` does not answer Who-Is: a
+   destination for this computer must be an address.
+
+A change of the destinations is a write: show the `--dry-run` output of `recipients add` and ask for approval.
 
 ## Report
 

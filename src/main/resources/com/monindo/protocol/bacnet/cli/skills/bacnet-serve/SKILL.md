@@ -17,7 +17,7 @@ file. A source that fails sets the Reliability of its object, so BACnet clients 
 
 1. Never start `bacnet serve` on the network of a real site without the explicit approval of the human. Its
    device answers like a real device, and a device instance that another device uses breaks both.
-2. Never add `writes.allow-from`, `writable: true` or `on-write` without the explicit approval of the human for
+2. Never add `writes.allow-from`, `writes.allow-secure-connect`, `writable: true` or `on-write` without the explicit approval of the human for
    each object. An `on-write` script acts when a BACnet client writes: it can move real equipment.
 3. Write an argument list for `exec`, never a shell command line. Never put a value from the network, from a file
    or from an HTTP answer into an argument. An `on-write` script reads the write from its environment
@@ -27,6 +27,7 @@ file. A source that fails sets the Reliability of its object, so BACnet clients 
 5. Do not put a password or a token in the file or in an argument. The environment of a script holds only `PATH`,
    `HOME`, `LANG` and the `BACNET_*` variables.
 6. Do not give `--metrics` an address that other networks reach. The metrics have no authentication.
+   `--metrics-allow-from` names who may read them. Ask the human before you add it.
 
 ## Steps
 

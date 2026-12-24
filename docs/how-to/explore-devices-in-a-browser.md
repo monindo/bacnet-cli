@@ -72,6 +72,6 @@ ssh -L 8080:127.0.0.1:8080 user@192.0.2.20
 
 ## Related
 
-- [Safety rules](../concepts/safety.md#the-web-explorer): how the page protects the session and the changes.
+- [Safety rules](../explanation/safety.md#the-web-explorer): how the page protects the session and the changes.
 - [Use a site profile](use-a-site-profile.md): the network settings, the aliases and the read-only lock.
 - [Commands](../reference/commands.md): the options of `ui`.

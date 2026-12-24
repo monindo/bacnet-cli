@@ -1,5 +1,6 @@
 # bacnet-cli
 
+[![Maven](https://img.shields.io/maven-metadata/v?metadataUrl=https%3A%2F%2Fmaven.monindo.com%2Fcom%2Fmonindo%2Fprotocol%2Fbacnet-cli%2Fmaven-metadata.xml&label=maven.monindo.com)](https://maven.monindo.com/com/monindo/protocol/bacnet-cli/maven-metadata.xml)
 [![Licence](https://img.shields.io/github/license/monindo/bacnet-cli)](LICENSE)
 [![Java 21](https://img.shields.io/badge/Java-21%2B-orange)](https://openjdk.org/projects/jdk/21/)
 [![SBOM](https://img.shields.io/badge/SBOM-CycloneDX-blue)](#sbom-and-signatures)
@@ -11,8 +12,7 @@ agents that help them. It is built on the [bacnet-java-client](https://github.co
 
 `com.monindo.protocol:bacnet-cli` · Java 21 or later · AGPL-3.0-only
 
-**Status: in development, no release yet.** Version 0.x: the commands, their options and their outputs can change
-before 1.0.
+**Status: in development.** Version 0.x: the commands, their options and their outputs can change before 1.0.
 
 ## What it does
 
@@ -20,7 +20,7 @@ before 1.0.
   `trend`, `alarms`, `schedule show`, `file get`, `routers`, `bbmd show`.
 - **Change values safely**: `write` and `relinquish`, with a dry run, a confirmation, an audit trail and a read-only
   lock. The command never chooses a write priority for you. `undo` writes back the values before a session.
-- **Operate devices**: `ack`, `schedule set`, `file put`, `create`, `delete`, `time-sync`, `dcc`, `reinit`, `backup`
+- **Operate devices**: `ack`, `listen`, `recipients`, `enrollments`, `schedule set`, `file put`, `create`, `delete`, `time-sync`, `dcc`, `reinit`, `backup`
   and `restore`, through the same safety steps.
 - **Audit and hand over a site**: `survey` writes a report, `audit overrides` and `audit health` find what
   commissioning left behind, `snapshot` and `diff` show what changed.
@@ -44,11 +44,39 @@ before 1.0.
 
 ## Get it
 
-You need Java 21 or later. After the first release, download the self-contained jar from the Maven repository of
-Monindo, `https://maven.monindo.com`, or run it with [JBang](https://www.jbang.dev/):
+### macOS with Homebrew
+
+For a Mac with Apple Silicon. The package has its own Java runtime, so you do not need to install Java. Homebrew needs
+the Apple Command Line Tools (`xcode-select --install`).
+
+Install:
 
 ```bash
-VERSION=<latest version>
+brew install monindo/tap/bacnet
+bacnet version
+```
+
+Upgrade from a previous version:
+
+```bash
+brew update
+brew upgrade bacnet
+bacnet version
+```
+
+The upgrade does not change your site profiles. If you gave the agent skills to an AI agent, run `bacnet skills update`
+after the upgrade, in each project that has them. If `bacnet` was a shell alias for the jar, remove the alias:
+otherwise your shell still runs the jar.
+
+### Other systems, or the jar
+
+You need Java 21 or later. Download the self-contained jar from the Maven repository of Monindo,
+`https://maven.monindo.com`, or run it with [JBang](https://www.jbang.dev/):
+
+```bash
+# the latest released version; or set VERSION to the one that you want
+VERSION=$(curl -fsSL https://maven.monindo.com/com/monindo/protocol/bacnet-cli/maven-metadata.xml \
+    | sed -n 's:.*<release>\(.*\)</release>.*:\1:p')
 curl -fsSLo bacnet.jar \
     https://maven.monindo.com/com/monindo/protocol/bacnet-cli/$VERSION/bacnet-cli-$VERSION-all.jar
 java -jar bacnet.jar version
@@ -56,12 +84,12 @@ java -jar bacnet.jar version
 jbang --repos mavencentral,monindo=https://maven.monindo.com com.monindo.protocol:bacnet-cli:$VERSION version
 ```
 
-Until then, build it from the sources (see [CONTRIBUTING.md](CONTRIBUTING.md)) and run
+To build it from the sources, see [CONTRIBUTING.md](CONTRIBUTING.md). Then run
 `java -jar target/bacnet-cli-*-all.jar`.
 
 ## Quick start
 
-In these examples, `bacnet` is `java -jar bacnet.jar`; make it a shell alias. The command has no default network
+In these examples, `bacnet` is the Homebrew command or `java -jar bacnet.jar`; for the jar, make it a shell alias. The command has no default network
 interface. Run a command without `--bind` to see the interfaces:
 
 ```bash
@@ -82,12 +110,12 @@ is JSON. The exit codes are stable: see the [command reference](docs/reference/c
 |---|---|
 | Try the command on one computer, in five minutes | [Read your first value](docs/tutorials/read-your-first-value.md) |
 | Publish the value of a script as a BACnet object | [Publish the value of a script](docs/tutorials/publish-a-script-value.md) |
-| Work on a real site | [Use a site profile](docs/guides/use-a-site-profile.md) |
-| Audit a site before handover | [Audit a site before handover](docs/guides/audit-a-site-before-handover.md) |
-| Give the tools to an AI agent, read-only or with a list of objects to write | [Connect an AI agent with MCP](docs/guides/connect-an-ai-agent-with-mcp.md) |
-| Explore the devices in a web browser | [Explore devices in a browser](docs/guides/explore-devices-in-a-browser.md) |
-| Test with a BBMD or a BACnet/SC hub on a lab network | [Set up a test network](docs/guides/set-up-a-test-network.md) |
-| Understand the safety rules | [Safety rules](docs/concepts/safety.md) |
+| Work on a real site | [Use a site profile](docs/how-to/use-a-site-profile.md) |
+| Audit a site before handover | [Audit a site before handover](docs/how-to/audit-a-site-before-handover.md) |
+| Give the tools to an AI agent, read-only or with a list of objects to write | [Connect an AI agent with MCP](docs/how-to/connect-an-ai-agent-with-mcp.md) |
+| Explore the devices in a web browser | [Explore devices in a browser](docs/how-to/explore-devices-in-a-browser.md) |
+| Test with a BBMD or a BACnet/SC hub on a lab network | [Set up a test network](docs/how-to/set-up-a-test-network.md) |
+| Understand the safety rules | [Safety rules](docs/explanation/safety.md) |
 | See every command and option | [Command reference](docs/reference/commands.md) |
 | See every page | [Documentation](docs/README.md) |
 | See what changed in each version | [Changelog](CHANGELOG.md) |
@@ -128,16 +156,19 @@ sure that the fingerprint that it prints is the fingerprint above.
 
 ## Monindo protocol libraries
 
-Monindo publishes open-source Java libraries for building and industrial automation protocols. They share one
-design: Java 21 or later, no third-party runtime dependency in the core libraries, network writes refused by a server
-until the application allows them, and tests against independent third-party implementations.
+Monindo publishes open-source Java libraries and command-line tools for building and industrial automation protocols.
+They share one design: Java 21 or later, no third-party runtime dependency in the core libraries, network writes
+refused by a server until the application allows them, and tests against independent third-party implementations.
 
-| Protocol | Shared layer | Client | Server | Other |
-|---|---|---|---|---|
-| BACnet | [bacnet-java-common](https://github.com/monindo/bacnet-java-common) | [bacnet-java-client](https://github.com/monindo/bacnet-java-client) | [bacnet-java-server](https://github.com/monindo/bacnet-java-server) | [bacnet-cli](https://github.com/monindo/bacnet-cli) (the `bacnet` command) |
-| EtherNet/IP and CIP | [ethip-java-common](https://github.com/monindo/ethip-java-common) | [ethip-java-client](https://github.com/monindo/ethip-java-client) | [ethip-java-server](https://github.com/monindo/ethip-java-server) | |
-| Modbus | [modbus-java-common](https://github.com/monindo/modbus-java-common) | [modbus-java-client](https://github.com/monindo/modbus-java-client) | [modbus-java-server](https://github.com/monindo/modbus-java-server) | [modbus-java-serial](https://github.com/monindo/modbus-java-serial) (serial ports) |
+| Protocol | Shared layer | Client | Server | Command line | Other |
+|---|---|---|---|---|---|
+| BACnet | [bacnet-java-common](https://github.com/monindo/bacnet-java-common) | [bacnet-java-client](https://github.com/monindo/bacnet-java-client) | [bacnet-java-server](https://github.com/monindo/bacnet-java-server) | [bacnet-cli](https://github.com/monindo/bacnet-cli) (`bacnet`) | |
+| EtherNet/IP and CIP | [ethip-java-common](https://github.com/monindo/ethip-java-common) | [ethip-java-client](https://github.com/monindo/ethip-java-client) | [ethip-java-server](https://github.com/monindo/ethip-java-server) | [ethip-cli](https://github.com/monindo/ethip-cli) (`ethip`) | |
+| Modbus | [modbus-java-common](https://github.com/monindo/modbus-java-common) | [modbus-java-client](https://github.com/monindo/modbus-java-client) | [modbus-java-server](https://github.com/monindo/modbus-java-server) | [modbus-cli](https://github.com/monindo/modbus-cli) (`modbus`) | [modbus-java-serial](https://github.com/monindo/modbus-java-serial) (serial ports) |
+| S7comm | [s7comm-java-common](https://github.com/monindo/s7comm-java-common) | [s7comm-java-client](https://github.com/monindo/s7comm-java-client) | [s7comm-java-server](https://github.com/monindo/s7comm-java-server) | [s7comm-cli](https://github.com/monindo/s7comm-cli) (`s7`) | |
 
 ## Licence
 
 The code is under AGPL-3.0-only. The agent skills are under MIT-0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+BACnet is a registered trademark of ASHRAE. This project is not affiliated with or endorsed by ASHRAE.

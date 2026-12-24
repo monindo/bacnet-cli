@@ -75,4 +75,4 @@ It never touches other files of the directory.
 ## Related pages
 
 - What the skills contain, the directories and the manifest: [Skills](../reference/skills.md).
-- What an agent may do with the command: [Safety rules](../concepts/safety.md).
+- What an agent may do with the command: [Safety rules](../explanation/safety.md).

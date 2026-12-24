@@ -45,6 +45,7 @@ page.
 | `serve`: run of an `exec` source (`timeout`) | 5s | 100ms to 10m |
 | `serve`: request of an `http` source (`timeout`) | 10s | 100ms to 10m |
 | `serve`: run of an `on-write` program (`timeout`) | 2s | 100ms to 55s |
+| `serve`: one request of a client of `--metrics` | 5s | fixed |
 | `serve`: arguments of one program | 64, each at most 4096 characters | fixed |
 | `serve`: records of one Trend Log (`buffer`) | 1440 | 1 to 10000 |
 | records read by one `trend` (`--limit`) | 100000 | 1 to 10000000 |

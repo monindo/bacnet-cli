@@ -5,9 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.monindo.protocol.bacnet.cli.CliRun;
 import com.monindo.protocol.bacnet.cli.TestSite;
 import com.monindo.protocol.bacnet.cli.json.JsonReader;
-import java.net.DatagramSocket;
-import java.net.InetAddress;
-import java.net.InetSocketAddress;
+import com.monindo.protocol.bacnet.nettest.TestPorts;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -34,12 +32,6 @@ class BbmdRunTest {
         site.close();
     }
 
-    private static int freePort() throws Exception {
-        try (DatagramSocket s = new DatagramSocket(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0))) {
-            return s.getLocalPort();
-        }
-    }
-
     private static String loopback(int port) {
         return "127.0.0.1:" + port;
     }
@@ -51,9 +43,9 @@ class BbmdRunTest {
 
     @Test
     void aForeignDeviceRegistersAndTheTablesAreRead() throws Exception {
-        int bbmd = freePort();
-        int client = freePort();
-        int sink = freePort();
+        int bbmd = TestPorts.udp();
+        int client = TestPorts.udp();
+        int sink = TestPorts.udp();
         TestSite.Running run = site.start("--output", "jsonl", "--bind", "127.0.0.1", "--port",
                 String.valueOf(bbmd), "--broadcast", loopback(sink), "bbmd", "run", "--peer", "192.0.2.1",
                 "--foreign-devices", "4", "--duration", "60s");
@@ -84,16 +76,16 @@ class BbmdRunTest {
 
     @Test
     void theFilterRefusesOtherSenders() throws Exception {
-        int bbmd = freePort();
-        int sink = freePort();
+        int bbmd = TestPorts.udp();
+        int sink = TestPorts.udp();
         TestSite.Running run = site.start("--bind", "127.0.0.1", "--port", String.valueOf(bbmd), "--broadcast",
                 loopback(sink), "bbmd", "run", "--allow-foreign", "192.0.2.0/24", "--duration", "60s");
         assertThat(run.waitFor("started")).as(run.out().toString()).isTrue();
         site.runWithoutTimeouts("--timeout", "500ms", "--retries", "0", "--bind", "127.0.0.1", "--port",
-                String.valueOf(freePort()), "--broadcast", loopback(sink), "--bbmd", loopback(bbmd), "ping", "1",
+                String.valueOf(TestPorts.udp()), "--broadcast", loopback(sink), "--bbmd", loopback(bbmd), "ping", "1",
                 "--count", "1");
         CliRun show = site.runWithoutTimeouts("--output", "json", "--bind", "127.0.0.1", "--port",
-                String.valueOf(freePort()), "--broadcast", loopback(sink), "bbmd", "show", loopback(bbmd));
+                String.valueOf(TestPorts.udp()), "--broadcast", loopback(sink), "bbmd", "show", loopback(bbmd));
         assertThat(show.code()).as(show.err()).isZero();
         assertThat(list(JsonReader.readObject(show.out()).get("fdt"))).isEmpty();
         assertThat(list(JsonReader.readObject(show.out()).get("bdt"))).isEmpty();

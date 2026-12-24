@@ -17,6 +17,7 @@
   "allowWriteFrom": [
     "192.0.2.10"
   ],
+  "allowWriteSecureConnect": false,
   "sources": [
     {
       "device": 260001,

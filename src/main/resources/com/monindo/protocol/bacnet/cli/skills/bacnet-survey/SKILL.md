@@ -1,6 +1,6 @@
 ---
 name: bacnet-survey
-description: "Survey a BACnet site read-only and write a short report: the devices, the networks and routers, the overrides left at a manual priority, the objects out of service or in fault, the active alarms, the clocks, and a snapshot to compare later. Use it before a handover, at the start of a job on a site that you do not know, or when the human asks what is on the network."
+description: "Survey a BACnet site read-only and write a short report: the devices, the networks and routers, the overrides left at a manual priority, the objects out of service or in fault, the active alarms and who receives them, the clocks, and a snapshot to compare later. Use it before a handover, at the start of a job on a site that you do not know, or when the human asks what is on the network."
 license: MIT-0
 compatibility: "Needs the bacnet command. Use it with the bacnet-cli skill, which gives the safety rules and the names."
 metadata:
@@ -58,14 +58,24 @@ metadata:
    bacnet --read-only --output json alarms --all
    ```
 
-6. **Take a snapshot.** Keep it with the report. Later, `diff` compares the site with it.
+6. **Find who receives the alarms.** For each device, find the Notification Class objects in the output of
+   `objects`, and read the destinations of each one.
+
+   ```
+   bacnet --read-only --output json objects 1001
+   bacnet --read-only --output json recipients show 1001 1
+   ```
+
+   Report a class with no destination, a broadcast destination, and a destination that you cannot identify.
+
+7. **Take a snapshot.** Keep it with the report. Later, `diff` compares the site with it.
 
    ```
    bacnet --read-only snapshot --all --file site-snapshot.json
    bacnet --read-only --output json diff site-snapshot.json --live
    ```
 
-7. **Write the report.** Use the template in [references/report.md](references/report.md). Give each finding
+8. **Write the report.** Use the template in [references/report.md](references/report.md). Give each finding
    with its device, its object and the command that shows it.
 
 ## Read the results

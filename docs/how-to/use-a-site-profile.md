@@ -108,4 +108,4 @@ bacnet site remove plant
 
 - Every key of the profile file: [Configuration](../reference/configuration.md#site-profile).
 - Devices on another subnet: [Reach devices on another subnet](reach-devices-on-another-subnet.md).
-- The read-only lock and the other rules: [Safety rules](../concepts/safety.md).
+- The read-only lock and the other rules: [Safety rules](../explanation/safety.md).

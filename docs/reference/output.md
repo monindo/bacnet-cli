@@ -24,6 +24,11 @@ The exit code says the result: see [Exit codes](commands.md#exit-codes).
 
 A command refuses a format that it does not have, with exit code 2.
 
+## CSV
+
+A spreadsheet can run a text as a formula. In CSV output, a field that starts with `=`, `+`, `-`, `@`, a tab or a
+carriage return gets a `'` in front. A number does not change.
+
 ## JSON documents
 
 Each document has a `schema` field, `bacnet-cli/<name>/<number>`. A new field keeps the number. A field that changes
@@ -46,7 +51,7 @@ its meaning or goes away gives a new number.
 | `bacnet-cli/watch/1` | `watch` | one line for each value: `time`, `device`, `object`, `property`, `value`, `error`, `source` (`cov` or `poll`) |
 | `bacnet-cli/ede-export/1` | `ede export` | `directory`, `prefix`, `files`, `points`, `devices`: `device`, `points`, `error` |
 | `bacnet-cli/ede-check/1` | `ede check` | `result`, `points`, `devices`, `warnings` (file, row, column, reason), `issues` |
-| `bacnet-cli/serve-check/1` | `serve --check` | `file`, `result` (`ok` or `faults`), `gateway`, `devices` (device, name, objects, sources, writable, onWrite, trendLogs), `allowWriteFrom`, `sources` (device, object, source, value, reliability, reason; `null` for a source that is not run) |
+| `bacnet-cli/serve-check/1` | `serve --check` | `file`, `result` (`ok` or `faults`), `gateway`, `devices` (device, name, objects, sources, writable, onWrite, trendLogs), `allowWriteFrom`, `allowWriteSecureConnect`, `sources` (device, object, source, value, reliability, reason; `null` for a source that is not run) |
 | `bacnet-cli/site/1` | `site add`, `use`, `remove` | `action`, `site`, `file` |
 | `bacnet-cli/site-list/1` | `site list` | `default`, `sites`: `name`, `default`, `file` |
 | `bacnet-cli/site-show/1` | `site show` | `name`, `file`, `default`, `readOnly`, `defaultPriority`, `network`, and the other sections of the profile |
@@ -61,6 +66,10 @@ its meaning or goes away gives a new number.
 | `bacnet-cli/alarms/1` | `alarms` | `devices`: the active events of each device, or its error |
 | `bacnet-cli/schedule/1` | `schedule show` | `device`, `object`, `valueType`, `weekly`, `exceptions`, `scheduleDefault`, `effectivePeriod` |
 | `bacnet-cli/schedule-set/1` | `schedule set` | `device`, `object`, `dryRun`, `sent`, `properties`, `diff` |
+| `bacnet-cli/listen/1` | `listen` (JSON lines) | `time`, `device`, `object`, `notifyType`, `eventType`, `fromState`, `toState`, `eventTime`, `notificationClass`, `priority`, `processId`, `confirmed`, `ackRequired`, `message`, `eventValues` |
+| `bacnet-cli/recipients/1` | `recipients show` | `device`, `notificationClass`, `recipients` |
+| `bacnet-cli/recipients/1` | `recipients add`, `recipients remove` | `dryRun`, `sent`, `changes` |
+| `bacnet-cli/enrollments/1` | `enrollments` | `device`, `enrollments` |
 | `bacnet-cli/file-get/1`, `bacnet-cli/file-put/1` | `file get`, `file put` | `device`, `object`, `access` (`stream` or `record`), `path` |
 | `bacnet-cli/file-records/1` | the local file of `file get` for a file with record access | `records`: each record in Base64 |
 | `bacnet-cli/ack/1`, `create/1`, `delete/1`, `dcc/1`, `reinit/1` | `ack`, `create`, `delete`, `dcc`, `reinit` | `dryRun`, `sent`, `changes`: `device`, `address`, `service`, `object`, `request` |

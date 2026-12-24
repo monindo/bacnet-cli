@@ -1,6 +1,7 @@
 # The files of the agent skills, one path on each line. Each skill also gets the LICENSE of this directory.
 # SkillsTest checks this list against the files.
 bacnet-cli/SKILL.md
+bacnet-cli/references/events.md
 bacnet-cli/references/objects.md
 bacnet-cli/references/priorities.md
 bacnet-cli/references/status.md

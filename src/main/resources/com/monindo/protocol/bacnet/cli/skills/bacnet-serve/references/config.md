@@ -8,6 +8,7 @@
 | `objects` | the objects of the device |
 | `gateway` and `devices` | a gateway (`instance`, `name`, `network`, `virtual-network`) and a list of `{device, objects}` |
 | `writes.allow-from` | the IP addresses that may write; empty: every write is refused |
+| `writes.allow-secure-connect` | `true`: over BACnet/SC, every node of the hub may write; default `false` |
 | `state-dir` | a directory that keeps the accepted writes |
 | `limits` | `scripts` (4), `output-bytes` (65536), `http-bytes` (1048576), `stdin-lines-per-second` (100) |
 | `network`, `foreign-device`, `secure-connect` | as in a site profile |

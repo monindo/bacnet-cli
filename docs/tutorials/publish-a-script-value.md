@@ -258,5 +258,5 @@ In the first terminal, press Ctrl+C. `serve` writes `stopped` and ends.
 ## Next steps
 
 - [serve configuration](../reference/serve-configuration.md): every source, the values, the limits, the metrics.
-- [Run serve as a service](../guides/run-serve-as-a-service.md): systemd and a container.
-- [How serve shows failures and takes writes](../concepts/serve.md): why the fault and the two locks work this way.
+- [Run serve as a service](../how-to/run-serve-as-a-service.md): systemd and a container.
+- [How serve shows failures and takes writes](../explanation/serve.md): why the fault and the two locks work this way.

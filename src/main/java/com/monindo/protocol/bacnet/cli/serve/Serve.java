@@ -1,16 +1,20 @@
 package com.monindo.protocol.bacnet.cli.serve;
 
 import com.monindo.protocol.bacnet.BACnetTransportException;
+import com.monindo.protocol.bacnet.ErrorCode;
 import com.monindo.protocol.bacnet.ObjectIdentifier;
 import com.monindo.protocol.bacnet.cli.CliException;
 import com.monindo.protocol.bacnet.cli.ExitCode;
 import com.monindo.protocol.bacnet.cli.Network;
+import com.monindo.protocol.bacnet.cli.Threads;
 import com.monindo.protocol.bacnet.cli.config.Limits;
 import com.monindo.protocol.bacnet.cli.config.NetworkSettings;
 import com.monindo.protocol.bacnet.cli.http.HttpFetch;
+import com.monindo.protocol.bacnet.cli.output.EventLines;
 import com.monindo.protocol.bacnet.cli.output.Text;
 import com.monindo.protocol.bacnet.cli.serve.ServeConfig.Device;
 import com.monindo.protocol.bacnet.cli.serve.ServeConfig.Point;
+import com.monindo.protocol.bacnet.cli.sim.SecurePort;
 import com.monindo.protocol.bacnet.diagnostics.DiagnosticEvent;
 import com.monindo.protocol.bacnet.node.BACnetNode;
 import com.monindo.protocol.bacnet.node.VirtualNetwork;
@@ -30,13 +34,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -57,31 +65,34 @@ public final class Serve implements AutoCloseable {
     static final String MODEL_NAME = "bacnet serve";
     /** The objects of a device beyond those of the file: the Device object and its Network Port objects. */
     private static final int OWN_OBJECTS = 16;
-    private static final int HELD_EVENTS = 64;
+    /** How the library starts the message of a start without a hub; the tests of {@code sc} hold it. */
+    private static final String NO_HUB = "no BACnet/SC hub connection";
+    /** The error code at the end of a BACnet/SC network error. */
+    private static final Pattern SC_ERROR = Pattern.compile("^BACnet/SC: .*\\(error ([0-9]{1,5})\\)$");
 
     private final Consumer<String> out;
+    private final EventLines eventLines;
     private final boolean anomalyReports;
     private final List<Runnable> closers = new ArrayList<>();
     private final Map<Integer, BACnetServer> servers = new ConcurrentHashMap<>();
     private final AtomicBoolean closed = new AtomicBoolean();
-    private final ExecutorService events = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "bacnet-serve-events");
-        t.setDaemon(true);
-        return t;
-    });
-    private final List<String> held = new ArrayList<>();
+    private final ExecutorService events = Executors.newSingleThreadExecutor(Threads.daemon("bacnet-serve-events"));
     private final LongAdder reloads = new LongAdder();
     private final LongAdder reloadFailures = new LongAdder();
     private final Object reloading = new Object();
-    private boolean reported;
-    private int dropped;
+    /** Counted down at the first network error: the library reports it after it gives up, on another thread. */
+    private final CountDownLatch networkError = new CountDownLatch(1);
+    private volatile boolean certificateError;
     private volatile ServeConfig config;
+    private volatile boolean secure;
+    private volatile boolean hubAbsent;
     private Writes writes;
     private Feeds feeds;
 
     private Serve(ServeConfig config, Consumer<String> out, boolean anomalyReports) {
         this.config = config;
         this.out = out;
+        this.eventLines = new EventLines(out);
         this.anomalyReports = anomalyReports;
     }
 
@@ -99,15 +110,20 @@ public final class Serve implements AutoCloseable {
      * @return the running {@code serve}
      * @throws CliException with {@link ExitCode#INTERNAL} if a node or a server cannot start, with
      *         {@link ExitCode#USAGE} if the network settings do not agree
+     * @throws HubAbsentException if no BACnet/SC hub answers, for a reason that is not a certificate
      */
     public static Serve start(ServeConfig config, Network network, NetworkSettings networkSettings,
-            Map<String, String> environment, InputStream stdin, Consumer<String> out, boolean anomalyReports) {
+            Map<String, String> environment, InputStream stdin, Consumer<String> out, boolean anomalyReports)
+            throws HubAbsentException {
         Serve s = new Serve(Objects.requireNonNull(config, "config"), Objects.requireNonNull(out, "out"),
                 anomalyReports);
         boolean started = false;
         try {
             s.open(network, networkSettings, environment, stdin);
             started = true;
+        } catch (HubAbsentException e) {
+            s.hubAbsent = true;
+            throw e;
         } finally {
             if (!started) {
                 s.close();
@@ -116,30 +132,34 @@ public final class Serve implements AutoCloseable {
         return s;
     }
 
-    private void open(Network network, NetworkSettings ns, Map<String, String> environment, InputStream stdin) {
+    private void open(Network network, NetworkSettings ns, Map<String, String> environment, InputStream stdin)
+            throws HubAbsentException {
         ServeConfig c = config;
+        secure = ns.secureConnect().isPresent();
         Sampler sampler = new Sampler(c.bounds(), environment, new HttpFetch(Limits.SERVE_HTTP_TIMEOUT));
-        writes = new Writes(c, sampler, out, this::server);
+        writes = new Writes(c, sampler, out, this::server, secure);
         closers.add(writes::close);
         feeds = new Feeds(sampler, out, this::server);
         BACnetNode first;
         if (c.gateway().isEmpty()) {
             Device d = c.devices().get(0);
             first = node(identity(build(network, ns), d.instance(), d.name(), d.vendorId()), d);
-            device(first, d, c);
+            device(first, d, c, b -> SecurePort.add(b, ns, OptionalInt.empty()));
         } else {
             ServeConfig.Gateway g = c.gateway().get();
             VirtualNetwork virtual = VirtualNetwork.builder(g.virtualNetwork()).build();
             closers.add(virtual::close);
             first = node(identity(build(network, ns).networkNumber(g.network()).routeTo(virtual), g.instance(),
                     g.name(), g.vendorId()), null);
-            BACnetServer gateway = BACnetServer.builder().node(first).diagnosticListener(this::event).build();
+            BACnetServer.Builder own = BACnetServer.builder().node(first).diagnosticListener(this::event);
+            SecurePort.add(own, ns, OptionalInt.of(g.network()));
+            BACnetServer gateway = own.build();
             closers.add(gateway::close);
             startServer(gateway, g.instance());
             servers.put(g.instance(), gateway);
             for (Device d : c.devices()) {
                 device(node(identity(BACnetNode.builder().virtualNetwork(virtual), d.instance(), d.name(),
-                        d.vendorId()), d), d, c);
+                        d.vendorId()), d), d, c, b -> { });
             }
         }
         report(c, ns, first.localAddress());
@@ -147,7 +167,7 @@ public final class Serve implements AutoCloseable {
             d.objects().forEach(p -> feeds.start(d, p));
         }
         feeds.readStdin(stdin, c);
-        releaseEvents();
+        eventLines.release();
     }
 
     private Optional<BACnetServer> server(int device) {
@@ -182,14 +202,16 @@ public final class Serve implements AutoCloseable {
                 .diagnosticListener(this::event).anomalyReports(anomalyReports).callbackExecutor(events);
     }
 
-    /** Builds and starts the server of one device, with its objects, its write rules and its store. */
-    private void device(BACnetNode node, Device d, ServeConfig c) {
+    /** Builds and starts the server of one device, with its objects, its write rules, its store and its port. */
+    private void device(BACnetNode node, Device d, ServeConfig c, Consumer<BACnetServer.Builder> port)
+            throws HubAbsentException {
         ServerLimits limits = ServerLimits.builder().maxObjects(d.objects().size() + OWN_OBJECTS)
                 .maxWriteHandlerTime(Writes.HANDLER_TIME).build();
         BACnetServer.Builder builder = BACnetServer.builder().node(node).diagnosticListener(this::event)
                 .limits(limits).writePolicy(writes.policy(d.instance())).writeHandler(writes.handler(d.instance()));
         c.stateDir().ifPresent(dir -> builder.stateStore(new com.monindo.protocol.bacnet.cli.sim.FileStateStore(dir,
                 d.instance())));
+        port.accept(builder);
         BACnetServer server = builder.build();
         closers.add(server::close);
         for (LocalObject o : ServedObjects.build(d)) {
@@ -204,10 +226,41 @@ public final class Serve implements AutoCloseable {
         servers.put(d.instance(), server);
     }
 
-    private static void startServer(BACnetServer server, int instance) {
+    private void event(DiagnosticEvent e) {
+        eventLines.event(e);
+        if (e.kind() == DiagnosticEvent.Kind.NETWORK_ERROR) {
+            Matcher m = SC_ERROR.matcher(e.detail());
+            if (m.find()) {
+                long code = Long.parseLong(m.group(1));
+                if (code >= ErrorCode.TLS_CLIENT_CERTIFICATE_ERROR.value()
+                        && code <= ErrorCode.TLS_SERVER_CERTIFICATE_REVOKED.value()) {
+                    certificateError = true;
+                }
+            }
+            networkError.countDown();
+        }
+    }
+
+    /** Whether the start failed because no hub answers. A certificate that is refused needs the operator. */
+    private boolean noHub(BACnetTransportException e) {
+        if (!secure || !String.valueOf(e.getMessage()).startsWith(NO_HUB)) {
+            return false;
+        }
+        try {
+            return !networkError.await(1, TimeUnit.SECONDS) || !certificateError;
+        } catch (InterruptedException i) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    private void startServer(BACnetServer server, int instance) throws HubAbsentException {
         try {
             server.start();
         } catch (BACnetTransportException e) {
+            if (noHub(e)) {
+                throw new HubAbsentException(Text.oneLine(e.getMessage()));
+            }
             throw new CliException(ExitCode.INTERNAL, "device " + instance + " cannot start: "
                     + Text.oneLine(e.getMessage()));
         } catch (UncheckedIOException e) {
@@ -233,7 +286,7 @@ public final class Serve implements AutoCloseable {
         for (Device d : c.devices()) {
             out.accept(describe(d));
         }
-        out.accept(writeRules(c));
+        out.accept(writeRules(c, secure));
         c.stateDir().ifPresent(dir -> out.accept("state: " + dir.toAbsolutePath()));
     }
 
@@ -246,8 +299,12 @@ public final class Serve implements AutoCloseable {
                 + " writable, " + programs + " on-write programs, " + logs + " trend logs";
     }
 
-    private static String writeRules(ServeConfig c) {
+    private static String writeRules(ServeConfig c, boolean secure) {
         boolean any = c.devices().stream().flatMap(d -> d.objects().stream()).anyMatch(Point::writable);
+        if (secure && any) {
+            return c.allowSecureConnect() ? "writes: permitted from every node of the BACnet/SC hub, to the writable "
+                    + "objects only" : "writes: refused: over BACnet/SC, a write needs writes.allow-secure-connect";
+        }
         if (c.allowFrom().isEmpty() || !any) {
             return "writes: refused" + (any ? ": writes.allow-from is empty" : ": no object is writable");
         }
@@ -324,14 +381,15 @@ public final class Serve implements AutoCloseable {
                     c.fresh().forEach(p -> feeds.start(c.device(), p));
                 }
             }
-            boolean rules = !now.allowFrom().equals(next.allowFrom());
+            boolean rules = !now.allowFrom().equals(next.allowFrom())
+                    || now.allowSecureConnect() != next.allowSecureConnect();
             if (removed == 0 && added == 0 && !rules) {
                 out.accept("reload: no change");
                 return Reload.UNCHANGED;
             }
             reloads.increment();
             out.accept("reload: done: " + removed + " objects removed or changed, " + added + " objects added or "
-                    + "changed" + (rules ? "; " + writeRules(next) : ""));
+                    + "changed" + (rules ? "; " + writeRules(next, secure) : ""));
             return Reload.DONE;
         }
     }
@@ -491,33 +549,6 @@ public final class Serve implements AutoCloseable {
         return b.toString();
     }
 
-    private void event(DiagnosticEvent e) {
-        String line = "event: " + e.time() + " " + e.kind().severity() + " " + e.kind() + " "
-                + e.optionalPeer().map(Object::toString).orElse("-") + " " + Text.oneLine(e.detail());
-        synchronized (held) {
-            if (!reported) {
-                if (held.size() < HELD_EVENTS) {
-                    held.add(line);
-                } else {
-                    dropped++;
-                }
-                return;
-            }
-        }
-        out.accept(line);
-    }
-
-    private void releaseEvents() {
-        synchronized (held) {
-            held.forEach(out);
-            if (dropped > 0) {
-                out.accept("event: " + dropped + " more events during the start, not shown");
-            }
-            held.clear();
-            reported = true;
-        }
-    }
-
     /** The identifiers of the objects of a device that the server holds now, for the tests. */
     List<ObjectIdentifier> objects(int device) {
         return server(device).map(BACnetServer::objects).orElse(List.of());
@@ -546,14 +577,11 @@ public final class Serve implements AutoCloseable {
             }
         }
         events.shutdown();
-        try {
-            if (!events.awaitTermination(1, TimeUnit.SECONDS)) {
-                events.shutdownNow();
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
+        Threads.await(events);
+        if (hubAbsent) {
+            return; // the caller tells why, and starts again
         }
-        releaseEvents();
+        eventLines.release();
         out.accept("stopped");
     }
 }

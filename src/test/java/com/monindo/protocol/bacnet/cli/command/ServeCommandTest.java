@@ -7,6 +7,7 @@ import com.monindo.protocol.bacnet.cli.CliRun;
 import com.monindo.protocol.bacnet.cli.Golden;
 import com.monindo.protocol.bacnet.cli.TestSite;
 import java.io.IOException;
+import java.io.StringWriter;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.URI;
@@ -16,6 +17,7 @@ import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeEach;
@@ -105,6 +107,10 @@ class ServeCommandTest {
             assertThat(site.run("serve", f, "--check", "--watch-config").code()).isEqualTo(2);
             assertThat(site.run("--output", "json", "serve", f).code()).isEqualTo(2);
             assertThat(site.run("serve", f, "--duration", "0s").code()).isEqualTo(2);
+            assertThat(site.run("serve", f, "--metrics", "192.0.2.1:9180").code()).isEqualTo(2);
+            assertThat(site.run("serve", f, "--metrics-allow-from", "192.0.2.1").code()).isEqualTo(2);
+            assertThat(site.run("serve", f, "--metrics", "192.0.2.1:9180", "--metrics-allow-from", "192.0.2.0/33")
+                    .code()).isEqualTo(2);
             CliRun noPort = site.run("serve", f, "--metrics", "127.0.0.1");
             assertThat(noPort.code()).isEqualTo(2);
             assertThat(noPort.err()).contains("give ADDRESS:PORT");
@@ -166,6 +172,30 @@ class ServeCommandTest {
             assertThat(serve.waitFor("reload: refused: " + file)).as(serve.out().toString()).isTrue();
             CliRun r = site.run("read", "260001", "ai:4", "object-name");
             assertThat(r.out()).contains("Ramp 2");
+        }
+    }
+
+    @Test
+    void aReloadThatFailsUnexpectedlyDoesNotEndTheLaterReloads() throws Exception {
+        AtomicBoolean broken = new AtomicBoolean(true);
+        StringWriter out = new StringWriter() {
+            @Override
+            public void write(String text, int from, int length) {
+                if (text.startsWith("reload: refused") && broken.getAndSet(false)) {
+                    throw new IllegalStateException("a defect");
+                }
+                super.write(text, from, length);
+            }
+        };
+        String good = Files.readString(file);
+        try (TestSite site = TestSite.empty(dir.resolve("site"))) {
+            TestSite.Running serve = site.start(out, "serve", file.toString(), "--duration", "40s", "--watch-config");
+            assertThat(serve.waitFor("running:")).as(out.toString()).isTrue();
+            Files.writeString(file, "device: [\n");
+            assertThat(serve.waitFor("reload: failed: IllegalStateException; restart serve")).as(out.toString())
+                    .isTrue();
+            Files.writeString(file, good.replace("name: Ramp", "name: Ramp 2"));
+            assertThat(serve.waitFor("reload: done: 1 objects removed or changed")).as(out.toString()).isTrue();
         }
     }
 }
