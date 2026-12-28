@@ -1,5 +1,6 @@
 package com.monindo.protocol.bacnet.cli.command;
 
+import com.monindo.protocol.bacnet.BACnetAddress;
 import com.monindo.protocol.bacnet.BACnetException;
 import com.monindo.protocol.bacnet.BroadcastDistributionEntry;
 import com.monindo.protocol.bacnet.ForeignDeviceEntry;
@@ -8,13 +9,15 @@ import com.monindo.protocol.bacnet.cli.Context;
 import com.monindo.protocol.bacnet.cli.ExitCode;
 import com.monindo.protocol.bacnet.cli.Session;
 import com.monindo.protocol.bacnet.cli.config.Addresses;
-import com.monindo.protocol.bacnet.cli.json.Json;
-import com.monindo.protocol.bacnet.cli.output.OutputFormat;
-import com.monindo.protocol.bacnet.cli.output.Table;
 import com.monindo.protocol.bacnet.cli.config.Durations;
 import com.monindo.protocol.bacnet.cli.config.Limits;
 import com.monindo.protocol.bacnet.cli.config.NetworkSettings;
+import com.monindo.protocol.bacnet.cli.json.Json;
+import com.monindo.protocol.bacnet.cli.output.OutputFormat;
+import com.monindo.protocol.bacnet.cli.output.Table;
 import com.monindo.protocol.bacnet.cli.output.Text;
+import com.monindo.protocol.bacnet.cli.safety.Announcement;
+import com.monindo.protocol.bacnet.cli.safety.SafetyGate;
 import com.monindo.protocol.bacnet.node.BACnetNode;
 import com.monindo.protocol.bacnet.node.BbmdSettings;
 import java.net.Inet4Address;
@@ -26,6 +29,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -35,7 +39,8 @@ import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 
 /** {@code bacnet bbmd}: the group of the BBMD commands. */
-@Command(name = "bbmd", description = "Read the tables of a BBMD, or run a BBMD for a test network.")
+@Command(name = "bbmd", description = "Read or change the tables of a BBMD, or run a BBMD for a test "
+        + "network.")
 public final class BbmdCommand extends BaseCommand {
 
     /**
@@ -59,7 +64,7 @@ public final class BbmdCommand extends BaseCommand {
 
     @Override
     public Integer call() {
-        throw new CliException(ExitCode.USAGE, "bacnet bbmd needs a command: show or run");
+        throw new CliException(ExitCode.USAGE, "bacnet bbmd needs a command: show, add, remove, set, unregister or run");
     }
 
     /** {@code bacnet bbmd show}: the broadcast distribution table and the foreign device table of a BBMD. */
@@ -164,6 +169,252 @@ public final class BbmdCommand extends BaseCommand {
                 context.print(t.render());
             }
             return code;
+        }
+    }
+
+    /** What the commands that write the broadcast distribution table share. */
+    private abstract static class TableChange extends BaseCommand {
+        /** The most entries of a table. */
+        static final int MAX_ENTRIES = 128;
+        private static final List<OutputFormat> OUTPUTS = List.of(OutputFormat.TABLE, OutputFormat.JSON);
+
+        @Parameters(index = "0", paramLabel = "ADDRESS[:PORT]",
+                description = "The IPv4 address of the BBMD, and its UDP port when it is not 47808.")
+        private String address;
+
+        @Parameters(index = "1..*", arity = "1..*", paramLabel = "PEER[:PORT][/MASK]",
+                description = "The entries: the IPv4 address of each BBMD, its UDP port when it is not 47808, and its "
+                        + "broadcast distribution mask, 255.255.255.255 by default.")
+        private List<String> peers = new ArrayList<>();
+
+        TableChange(Context context) {
+            super(context);
+        }
+
+        @Override
+        public List<OutputFormat> outputs() {
+            return OUTPUTS;
+        }
+
+        /** The table to write. */
+        abstract List<BroadcastDistributionEntry> next(List<BroadcastDistributionEntry> now,
+                List<BroadcastDistributionEntry> given);
+
+        int change(String name) throws BACnetException, InterruptedException {
+            SafetyGate gate = new SafetyGate(context, "bbmd " + name);
+            gate.checkAllowed();
+            OutputFormat format = context.format("bbmd " + name, OUTPUTS);
+            InetSocketAddress bbmd = Addresses.socket(address, 47_808, "ADDRESS");
+            List<BroadcastDistributionEntry> given = new ArrayList<>();
+            for (String p : peers) {
+                BroadcastDistributionEntry e = Run.peer(p, "PEER");
+                if (given.stream().anyMatch(g -> g.address().equals(e.address()))) {
+                    throw new CliException(ExitCode.USAGE, "PEER: " + text(e) + " is given twice");
+                }
+                given.add(e);
+            }
+            Session session = context.session();
+            List<BroadcastDistributionEntry> before = session.await(session.client()
+                    .readBroadcastDistributionTable(bbmd));
+            List<BroadcastDistributionEntry> after = next(before, given);
+            if (after.size() > MAX_ENTRIES) {
+                throw new CliException(ExitCode.USAGE, "the table would have " + after.size() + " entries, more than "
+                        + MAX_ENTRIES);
+            }
+            List<String> was = before.stream().map(BbmdCommand::text).toList();
+            List<String> will = after.stream().map(BbmdCommand::text).toList();
+            if (after.stream().noneMatch(e -> e.address().equals(bbmd)) && !after.isEmpty()) {
+                context.note("warning: the new table does not hold the BBMD itself, " + socket(bbmd) + ": a BBMD needs "
+                        + "its own entry to forward broadcasts");
+            }
+            Map<String, Object> fields = new LinkedHashMap<>();
+            fields.put("before", was);
+            fields.put("after", will);
+            Announcement a = new Announcement(socket(bbmd), Optional.of(BACnetAddress.ip(bbmd)),
+                    "write-broadcast-distribution-table", fields, "write the broadcast distribution table of the BBMD "
+                    + socket(bbmd) + ", from " + (was.isEmpty() ? "no entry" : String.join(", ", was)) + " to "
+                    + (will.isEmpty() ? "no entry" : String.join(", ", will)));
+            SafetyGate.Result result = gate.apply(List.of(a), x -> session.await(session.client()
+                    .writeBroadcastDistributionTable(bbmd, after)));
+            Changes.writeActions(context, format, schema(), List.of(a), result, Map.of());
+            return ExitCode.SUCCESS.code();
+        }
+    }
+
+    private static String socket(InetSocketAddress a) {
+        return a.getAddress().getHostAddress() + ":" + a.getPort();
+    }
+
+    private static String text(BroadcastDistributionEntry e) {
+        return socket(e.address()) + "/" + e.mask().getHostAddress();
+    }
+
+    /** {@code bacnet bbmd add}. */
+    @Command(name = "add", description = "Add BBMDs to the broadcast distribution table of a BBMD. "
+            + "The CLI reads the table, then writes all of it: a change that somebody else makes in between is lost. Asks "
+            + "for confirmation; --dry-run shows both tables. The request goes to the audit trail.")
+    public static final class Add extends TableChange {
+        /** The schema of the JSON output. */
+        public static final String SCHEMA = "bacnet-cli/bbmd-add/1";
+
+        /**
+         * Makes the command.
+         *
+         * @param context the run
+         */
+        public Add(Context context) {
+            super(context);
+        }
+
+        @Override
+        public String schema() {
+            return SCHEMA;
+        }
+
+        @Override
+        List<BroadcastDistributionEntry> next(List<BroadcastDistributionEntry> now,
+                List<BroadcastDistributionEntry> given) {
+            List<BroadcastDistributionEntry> table = new ArrayList<>(now);
+            for (BroadcastDistributionEntry e : given) {
+                if (now.stream().anyMatch(n -> n.address().equals(e.address()))) {
+                    throw new CliException(ExitCode.USAGE, "the table has " + socket(e.address()) + " already");
+                }
+                table.add(e);
+            }
+            return table;
+        }
+
+        @Override
+        public Integer call() throws BACnetException, InterruptedException {
+            return change("add");
+        }
+    }
+
+    /** {@code bacnet bbmd remove}. */
+    @Command(name = "remove", description = "Remove BBMDs from the broadcast distribution table of a BBMD. "
+            + "The CLI reads the table, then writes all of it: a change that somebody else makes in between is lost. Asks "
+            + "for confirmation; --dry-run shows both tables. The request goes to the audit trail.")
+    public static final class Remove extends TableChange {
+        /** The schema of the JSON output. */
+        public static final String SCHEMA = "bacnet-cli/bbmd-remove/1";
+
+        /**
+         * Makes the command.
+         *
+         * @param context the run
+         */
+        public Remove(Context context) {
+            super(context);
+        }
+
+        @Override
+        public String schema() {
+            return SCHEMA;
+        }
+
+        @Override
+        List<BroadcastDistributionEntry> next(List<BroadcastDistributionEntry> now,
+                List<BroadcastDistributionEntry> given) {
+            List<BroadcastDistributionEntry> table = new ArrayList<>(now);
+            for (BroadcastDistributionEntry e : given) {
+                if (!table.removeIf(n -> n.address().equals(e.address()))) {
+                    throw new CliException(ExitCode.USAGE, "the table does not have " + socket(e.address()));
+                }
+            }
+            return table;
+        }
+
+        @Override
+        public Integer call() throws BACnetException, InterruptedException {
+            return change("remove");
+        }
+    }
+
+    /** {@code bacnet bbmd set}. */
+    @Command(name = "set", description = "Replace the broadcast distribution table of a BBMD. Give each BBMD of the network, this one too. "
+            + "The CLI reads the table, then writes all of it: a change that somebody else makes in between is lost. Asks "
+            + "for confirmation; --dry-run shows both tables. The request goes to the audit trail.")
+    public static final class SetTable extends TableChange {
+        /** The schema of the JSON output. */
+        public static final String SCHEMA = "bacnet-cli/bbmd-set/1";
+
+        /**
+         * Makes the command.
+         *
+         * @param context the run
+         */
+        public SetTable(Context context) {
+            super(context);
+        }
+
+        @Override
+        public String schema() {
+            return SCHEMA;
+        }
+
+        @Override
+        List<BroadcastDistributionEntry> next(List<BroadcastDistributionEntry> now,
+                List<BroadcastDistributionEntry> given) {
+            return given;
+        }
+
+        @Override
+        public Integer call() throws BACnetException, InterruptedException {
+            return change("set");
+        }
+    }
+
+    /** {@code bacnet bbmd unregister}. */
+    @Command(name = "unregister", description = "Delete a foreign device from the table of a BBMD "
+            + "(Delete-Foreign-Device-Table-Entry). The device then gets no broadcasts until it registers again. Asks "
+            + "for confirmation; --dry-run shows the request and sends nothing. The request goes to the audit trail.")
+    public static final class Unregister extends BaseCommand {
+        /** The schema of the JSON output. */
+        public static final String SCHEMA = "bacnet-cli/bbmd-unregister/1";
+        private static final List<OutputFormat> OUTPUTS = List.of(OutputFormat.TABLE, OutputFormat.JSON);
+
+        @Parameters(index = "0", paramLabel = "ADDRESS[:PORT]",
+                description = "The IPv4 address of the BBMD, and its UDP port when it is not 47808.")
+        private String address;
+
+        @Parameters(index = "1", paramLabel = "DEVICE-ADDRESS[:PORT]",
+                description = "The foreign device, as 'bacnet bbmd show' gives it.")
+        private String foreign;
+
+        /**
+         * Makes the command.
+         *
+         * @param context the run
+         */
+        public Unregister(Context context) {
+            super(context);
+        }
+
+        @Override
+        public List<OutputFormat> outputs() {
+            return OUTPUTS;
+        }
+
+        @Override
+        public String schema() {
+            return SCHEMA;
+        }
+
+        @Override
+        public Integer call() throws BACnetException, InterruptedException {
+            SafetyGate gate = new SafetyGate(context, "bbmd unregister");
+            gate.checkAllowed();
+            OutputFormat format = context.format("bbmd unregister", OUTPUTS);
+            InetSocketAddress bbmd = Addresses.socket(address, 47_808, "ADDRESS");
+            InetSocketAddress entry = Addresses.socket(foreign, 47_808, "DEVICE-ADDRESS");
+            Announcement a = new Announcement(socket(bbmd), Optional.of(BACnetAddress.ip(bbmd)),
+                    "delete-foreign-device-table-entry", Map.of("foreignDevice", socket(entry)),
+                    "delete the foreign device " + socket(entry) + " from the table of the BBMD " + socket(bbmd));
+            Session session = context.session();
+            SafetyGate.Result result = gate.apply(List.of(a), x -> session.await(session.client()
+                    .deleteForeignDeviceEntry(bbmd, entry)));
+            Changes.writeActions(context, format, SCHEMA, List.of(a), result, Map.of());
+            return ExitCode.SUCCESS.code();
         }
     }
 
@@ -273,7 +524,7 @@ public final class BbmdCommand extends BaseCommand {
                 }
                 b.entry(BroadcastDistributionEntry.unicast(new InetSocketAddress(own, network.port())));
                 for (String p : peers) {
-                    b.entry(peer(p));
+                    b.entry(peer(p, "--peer"));
                 }
             }
             if (foreignDevices > 0) {
@@ -367,17 +618,17 @@ public final class BbmdCommand extends BaseCommand {
             }
         }
 
-        private static BroadcastDistributionEntry peer(String text) {
+        static BroadcastDistributionEntry peer(String text, String what) {
             int slash = text.indexOf('/');
-            InetSocketAddress a = Addresses.socket(slash < 0 ? text : text.substring(0, slash), 47_808, "--peer");
+            InetSocketAddress a = Addresses.socket(slash < 0 ? text : text.substring(0, slash), 47_808, what);
             if (!(a.getAddress() instanceof Inet4Address)) {
-                throw new CliException(ExitCode.USAGE, "--peer: '" + Text.escape(text) + "' is not an IPv4 address");
+                throw new CliException(ExitCode.USAGE, what + ": '" + Text.escape(text) + "' is not an IPv4 address");
             }
-            InetAddress mask = slash < 0 ? ALL_ONES : Addresses.literal(text.substring(slash + 1), "--peer mask");
+            InetAddress mask = slash < 0 ? ALL_ONES : Addresses.literal(text.substring(slash + 1), what + " mask");
             try {
                 return new BroadcastDistributionEntry(a, mask);
             } catch (IllegalArgumentException e) {
-                throw new CliException(ExitCode.USAGE, "--peer: '" + Text.escape(text) + "': "
+                throw new CliException(ExitCode.USAGE, what + ": '" + Text.escape(text) + "': "
                         + Text.oneLine(e.getMessage()));
             }
         }

@@ -4,6 +4,7 @@ bacnet-cli/SKILL.md
 bacnet-cli/references/events.md
 bacnet-cli/references/objects.md
 bacnet-cli/references/priorities.md
+bacnet-cli/references/services.md
 bacnet-cli/references/status.md
 bacnet-cli/references/units.md
 bacnet-troubleshoot/SKILL.md

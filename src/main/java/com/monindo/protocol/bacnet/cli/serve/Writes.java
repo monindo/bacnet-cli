@@ -5,25 +5,41 @@ import com.monindo.protocol.bacnet.BACnetError;
 import com.monindo.protocol.bacnet.ErrorClass;
 import com.monindo.protocol.bacnet.ErrorCode;
 import com.monindo.protocol.bacnet.ObjectIdentifier;
+import com.monindo.protocol.bacnet.ObjectType;
 import com.monindo.protocol.bacnet.Priority;
 import com.monindo.protocol.bacnet.PropertyIdentifier;
+import com.monindo.protocol.bacnet.PropertyReference;
+import com.monindo.protocol.bacnet.ReinitializedState;
 import com.monindo.protocol.bacnet.cli.json.Json;
 import com.monindo.protocol.bacnet.cli.output.Values;
+import com.monindo.protocol.bacnet.cli.resolve.Peers;
 import com.monindo.protocol.bacnet.cli.serve.ServeConfig.OnWrite;
 import com.monindo.protocol.bacnet.cli.serve.ServeConfig.Point;
 import com.monindo.protocol.bacnet.json.BACnetJson;
+import com.monindo.protocol.bacnet.server.ScheduledWrite;
+import com.monindo.protocol.bacnet.BACnetValue;
+import com.monindo.protocol.bacnet.server.AlarmAcknowledgementPolicy;
 import com.monindo.protocol.bacnet.server.BACnetServer;
+import com.monindo.protocol.bacnet.server.DeviceControlPolicy;
+import com.monindo.protocol.bacnet.server.FileWritePolicy;
+import com.monindo.protocol.bacnet.server.ListElementPolicy;
+import com.monindo.protocol.bacnet.server.ObjectManagementPolicy;
+import com.monindo.protocol.bacnet.server.RemoteDeviceControl;
+import com.monindo.protocol.bacnet.server.RemoteObjectManagement;
 import com.monindo.protocol.bacnet.server.RemoteWrite;
 import com.monindo.protocol.bacnet.server.WriteHandler;
 import com.monindo.protocol.bacnet.server.WritePolicy;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
@@ -40,7 +56,8 @@ import java.util.function.IntFunction;
 /**
  * The writes of {@code serve}. A write is permitted only with both locks: the requester is in
  * {@code writes.allow-from} (over BACnet/SC: {@code writes.allow-secure-connect} is set), and the object is {@code writable} in the file, at one of its {@code priorities}, on
- * Present_Value. Then the {@code on-write} program of the object runs, and the server waits for it before it answers.
+ * Present_Value, or the network created it. For a {@code writable} Schedule or Calendar, it is a write of its
+ * configuration. For a {@code writable} File object, it is a write of File_Size. Then the {@code on-write} program of the object runs, and the server waits for it before it answers.
  *
  * <p>The program must start within {@link #START_WAIT}: when every slot is busy for longer, the write is refused and
  * nothing runs, so a write that the client has given up on never acts later. A program that fails sets Reliability to
@@ -70,6 +87,8 @@ final class Writes implements AutoCloseable {
             Thread.ofVirtual().name("bacnet-serve-on-write-", 0).factory());
     /** The objects whose last {@code on-write} run failed. */
     private final Set<Key> faulted = ConcurrentHashMap.newKeySet();
+    /** The last program that a schedule started, for each object. */
+    private final Map<Key, CompletableFuture<Void>> last = new ConcurrentHashMap<>();
     private final LongAdder started = new LongAdder();
     private final LongAdder failed = new LongAdder();
     private final LongAdder busy = new LongAdder();
@@ -83,6 +102,24 @@ final class Writes implements AutoCloseable {
     /** The configuration, and the first lock made from it. */
     private record Rules(ServeConfig config, WritePolicy requesters) {
     }
+
+    /** The lists that say who receives the notifications. */
+    private static final Map<ObjectType, Set<PropertyIdentifier>> RECIPIENTS = Map.of(
+            ObjectType.NOTIFICATION_CLASS, Set.of(PropertyIdentifier.RECIPIENT_LIST),
+            ObjectType.NOTIFICATION_FORWARDER, Set.of(PropertyIdentifier.RECIPIENT_LIST,
+                    PropertyIdentifier.SUBSCRIBED_RECIPIENTS));
+
+    /** What a client can change in a {@code writable} Schedule or Calendar. */
+    private static final Map<ObjectType, Set<PropertyIdentifier>> SCHEDULES = Map.of(
+            ObjectType.CALENDAR, Set.of(PropertyIdentifier.DATE_LIST),
+            ObjectType.SCHEDULE, Set.of(PropertyIdentifier.PRESENT_VALUE, PropertyIdentifier.OUT_OF_SERVICE,
+                    PropertyIdentifier.WEEKLY_SCHEDULE, PropertyIdentifier.EXCEPTION_SCHEDULE,
+                    PropertyIdentifier.SCHEDULE_DEFAULT, PropertyIdentifier.EFFECTIVE_PERIOD,
+                    PropertyIdentifier.LIST_OF_OBJECT_PROPERTY_REFERENCES, PropertyIdentifier.PRIORITY_FOR_WRITING));
+
+    /** The types of the objects that the network can create. */
+    private static final Set<ObjectType> CREATABLE = Set.of(ObjectType.ANALOG_VALUE, ObjectType.BINARY_VALUE,
+            ObjectType.MULTI_STATE_VALUE);
 
     /**
      * Makes the writes of a configuration.
@@ -119,13 +156,12 @@ final class Writes implements AutoCloseable {
         rules = new Rules(config, requesters);
     }
 
-    /**
-     * Whether a peer is a node of the BACnet/SC network of {@code serve}. A device behind the gateway sees such a node
-     * on the network of the gateway. A device on another network, behind a router, is not a node of the hub.
-     */
     private static boolean fromHub(ServeConfig config, BACnetAddress peer) {
-        return config.gateway().map(g -> peer.network() == g.network())
-                .orElseGet(() -> peer.isSecureConnect() && !peer.isRemote());
+        return Peers.fromHub(peer, gatewayNetwork(config));
+    }
+
+    private static OptionalInt gatewayNetwork(ServeConfig config) {
+        return config.gateway().map(g -> OptionalInt.of(g.network())).orElseGet(OptionalInt::empty);
     }
 
     /**
@@ -148,15 +184,148 @@ final class Writes implements AutoCloseable {
         return w -> handle(device, w);
     }
 
+    /**
+     * Who may add and remove recipients, the dates of a calendar and the targets of a schedule: the same rule as for a
+     * write of the whole list.
+     *
+     * @param device the device instance
+     * @return the policy
+     */
+    ListElementPolicy lists(int device) {
+        return c -> {
+            ServeConfig config = rules.config();
+            if (isConfiguration(c.object(), c.property())) {
+                return allowed(config, config.allowFrom(), config.allowSecureConnect(), c.peer(),
+                        requester(config, c.peer()))
+                        && point(config, device, c.object()).filter(Point::writable).isPresent();
+            }
+            return isRecipients(c.object(), c.property()) && allowed(config, config.alarms().recipientsFrom(),
+                    config.alarms().recipientsSecureConnect(), c.peer(), requester(config, c.peer()));
+        };
+    }
+
+    /**
+     * Who may write the content of a File object: a requester of {@code writes}, to a file that is {@code writable}.
+     *
+     * @param device the device instance
+     * @return the policy
+     */
+    FileWritePolicy files(int device) {
+        return w -> {
+            ServeConfig config = rules.config();
+            return allowed(config, config.allowFrom(), config.allowSecureConnect(), w.peer(),
+                    address(w.optionalRequester()))
+                    && point(config, device, w.file()).filter(Point::writable).isPresent();
+        };
+    }
+
+    /**
+     * Who may create and delete objects. The objects of the file stay: the network deletes only what it created.
+     *
+     * @param device the device instance
+     * @return the policy
+     */
+    ObjectManagementPolicy management(int device) {
+        return r -> {
+            ServeConfig config = rules.config();
+            ServeConfig.ObjectManagement m = config.management();
+            if (!allowed(config, m.from(), m.secureConnect(), r.peer(), address(r.optionalRequester()))) {
+                return false;
+            }
+            return switch (r) {
+                case RemoteObjectManagement.Create c -> created(config, device).size() < m.maxObjects();
+                case RemoteObjectManagement.Delete d -> point(config, device, d.object()).isEmpty();
+            };
+        };
+    }
+
+    /**
+     * Who may disable the communication of a device and restart it. A request to activate changes is refused: nothing
+     * of {@code serve} waits for it.
+     *
+     * @return the policy
+     */
+    DeviceControlPolicy control() {
+        return r -> {
+            ServeConfig config = rules.config();
+            ServeConfig.DeviceControl c = config.control();
+            return allowed(config, c.from(), c.secureConnect(), r.peer(), address(r.optionalRequester()))
+                    && !(r instanceof RemoteDeviceControl.Reinitialize i
+                    && i.state() == ReinitializedState.ACTIVATE_CHANGES);
+        };
+    }
+
+    /** The objects that the network created in a device, and that are there now. */
+    List<ObjectIdentifier> created(ServeConfig config, int device) {
+        return servers.apply(device).map(s -> s.objects().stream().filter(o -> CREATABLE.contains(o.type())
+                && point(config, device, o).isEmpty()).toList()).orElse(List.of());
+    }
+
+    private static InetAddress address(Optional<InetSocketAddress> requester) {
+        return requester.map(InetSocketAddress::getAddress).orElse(null);
+    }
+
+    /**
+     * Who may acknowledge the alarms.
+     *
+     * @return the policy
+     */
+    AlarmAcknowledgementPolicy acknowledgements() {
+        return a -> {
+            ServeConfig config = rules.config();
+            return allowed(config, config.alarms().acknowledgeFrom(), config.alarms().acknowledgeSecureConnect(),
+                    a.peer(), a.optionalRequester().map(InetSocketAddress::getAddress).orElse(null));
+        };
+    }
+
+    private static boolean isRecipients(ObjectIdentifier object, PropertyReference property) {
+        return property.arrayIndex().isEmpty()
+                && RECIPIENTS.getOrDefault(object.type(), Set.of()).contains(property.property());
+    }
+
+    private static boolean isConfiguration(ObjectIdentifier object, PropertyReference property) {
+        return SCHEDULES.getOrDefault(object.type(), Set.of()).contains(property.property());
+    }
+
+    private boolean allowed(ServeConfig config, List<InetAddress> from, boolean secureConnect, BACnetAddress peer,
+            InetAddress requester) {
+        return secure ? secureConnect && fromHub(config, peer) : requester != null && from.contains(requester);
+    }
+
+    /**
+     * The IP address that a list change came from, as the server finds it for a write: a local peer, or, for a device
+     * behind the gateway, a sender on the network of the gateway. {@code null} for every other peer: the address of a
+     * router says nothing about the sender behind it.
+     */
+    private static InetAddress requester(ServeConfig config, BACnetAddress peer) {
+        return Peers.address(peer, gatewayNetwork(config)).orElse(null);
+    }
+
     private boolean permits(int device, RemoteWrite w) {
         Rules r = rules;
+        if (isRecipients(w.object(), w.property())) {
+            return allowed(r.config(), r.config().alarms().recipientsFrom(), r.config().alarms()
+                    .recipientsSecureConnect(), w.peer(), w.optionalRequester().map(InetSocketAddress::getAddress)
+                    .orElse(null));
+        }
         if (!r.requesters().permits(w)) {
             return false;
         }
         Optional<Point> p = point(r.config(), device, w.object());
-        if (p.isEmpty() || !p.get().writable()
-                || !w.property().property().equals(PropertyIdentifier.PRESENT_VALUE)
+        if (w.property().property().equals(PropertyIdentifier.FILE_SIZE)) { // a shorter file: files() is asked too
+            return p.filter(f -> f.file() && f.writable()).isPresent();
+        }
+        if (isConfiguration(w.object(), w.property())) { // the server asks again for each new target
+            return p.filter(Point::writable).isPresent();
+        }
+        if (!w.property().property().equals(PropertyIdentifier.PRESENT_VALUE)
                 || w.property().arrayIndex().isPresent()) {
+            return false;
+        }
+        if (p.isEmpty()) { // an object that the network created is there to be written
+            return r.config().management().permitted() && created(r.config(), device).contains(w.object());
+        }
+        if (!p.get().writable()) {
             return false;
         }
         int priority = w.optionalPriority().map(Priority::level).orElse(16);
@@ -182,6 +351,48 @@ final class Writes implements AutoCloseable {
         return outcome;
     }
 
+    /**
+     * A schedule wrote an object: its {@code on-write} program carries it out. The value is there already, so nothing
+     * is refused: the program waits for a free slot, and a failure sets Reliability. The programs of one object run one
+     * after the other, in the order of the writes.
+     *
+     * @param device the device instance
+     * @param w the write
+     */
+    void scheduled(int device, ScheduledWrite w) {
+        Optional<Point> p = point(rules.config(), device, w.target().objectIdentifier());
+        if (w.failure().isPresent() || p.isEmpty() || p.get().onWrite().isEmpty()) {
+            return;
+        }
+        Point point = p.get();
+        Key key = new Key(device, point.id());
+        try {
+            // The map keeps one finished future for each object with a program: it does not grow.
+            last.compute(key, (k, before) -> (before == null ? CompletableFuture.<Void>completedFuture(null) : before)
+                    .handleAsync((x, failure) -> {
+                        follow(device, point, w);
+                        return null;
+                    }, runs));
+        } catch (RejectedExecutionException e) {
+            // serve stops
+        }
+    }
+
+    private void follow(int device, Point p, ScheduledWrite w) {
+        try {
+            slots.acquire();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt(); // serve stops
+            return;
+        }
+        execute(device, p, p.onWrite().orElseThrow(), new Command(w.value(), w.priority().level(),
+                Values.object(w.schedule()), w.time().toString()), true);
+    }
+
+    /** A write that a program carries out: from a client, or from a schedule. */
+    private record Command(BACnetValue value, int priority, String source, String time) {
+    }
+
     private Optional<BACnetError> run(int device, Point p, OnWrite onWrite, RemoteWrite w) {
         try {
             if (!slots.tryAcquire(START_WAIT.toMillis(), TimeUnit.MILLISECONDS)) {
@@ -193,6 +404,13 @@ final class Writes implements AutoCloseable {
         } catch (InterruptedException e) {
             return Optional.of(REFUSED);
         }
+        return execute(device, p, onWrite, new Command(w.value(),
+                w.optionalPriority().map(Priority::level).orElse(16), source(w), w.time().toString()),
+                onWrite.keep());
+    }
+
+    /** Runs the program in a slot that the caller took, and gives the slot back. */
+    private Optional<BACnetError> execute(int device, Point p, OnWrite onWrite, Command w, boolean keep) {
         try {
             started.increment();
             Scripts.Result r = Scripts.run(onWrite.argv(), environment(device, p, w), input(device, p, w),
@@ -210,8 +428,8 @@ final class Writes implements AutoCloseable {
             reliability(device, p.id(), Reading.UNRELIABLE_OTHER);
             out.accept("on-write: device " + device + ", " + Values.object(p.id()) + ": "
                     + r.why(onWrite.timeout(), sampler.bounds().outputBytes()) + "; the write is "
-                    + (onWrite.keep() ? "kept" : "refused"));
-            return onWrite.keep() ? Optional.empty() : Optional.of(REFUSED);
+                    + (keep ? "kept" : "refused"));
+            return keep ? Optional.empty() : Optional.of(REFUSED);
         } catch (InterruptedException e) {
             return Optional.of(REFUSED);
         } finally {
@@ -229,27 +447,27 @@ final class Writes implements AutoCloseable {
         });
     }
 
-    private Map<String, String> environment(int device, Point p, RemoteWrite w) {
+    private Map<String, String> environment(int device, Point p, Command w) {
         Map<String, String> env = new LinkedHashMap<>();
         env.put("BACNET_DEVICE", Integer.toString(device));
         env.put("BACNET_OBJECT", Values.object(p.id()));
         env.put("BACNET_PROPERTY", "present-value");
         env.put("BACNET_VALUE", Sampler.text(w.value()));
-        env.put("BACNET_PRIORITY", Integer.toString(w.optionalPriority().map(Priority::level).orElse(16)));
-        env.put("BACNET_SOURCE", source(w));
+        env.put("BACNET_PRIORITY", Integer.toString(w.priority()));
+        env.put("BACNET_SOURCE", w.source());
         return sampler.environment(env);
     }
 
     /** The JSON of the write, on the standard input of the program. */
-    private static byte[] input(int device, Point p, RemoteWrite w) {
+    private static byte[] input(int device, Point p, Command w) {
         Map<String, Object> doc = new LinkedHashMap<>();
         doc.put("device", device);
         doc.put("object", Values.object(p.id()));
         doc.put("property", "present-value");
         doc.put("value", new Json.Raw(BACnetJson.write(w.value())));
-        doc.put("priority", w.optionalPriority().map(Priority::level).orElse(16));
-        doc.put("source", source(w));
-        doc.put("time", w.time().toString());
+        doc.put("priority", w.priority());
+        doc.put("source", w.source());
+        doc.put("time", w.time());
         return (Json.write(doc, false) + "\n").getBytes(StandardCharsets.UTF_8);
     }
 

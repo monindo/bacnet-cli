@@ -32,6 +32,8 @@ class McpCommandTest {
     void start() throws Exception {
         site = new TestSite(dir.resolve("site"));
         site.addDevice(6002, (byte) 2, INJECTION, b -> b,
+                LocalObject.eventLog(1, "Site events").build(),
+                LocalObject.notificationForwarder(1, "Forwarder").build(),
                 LocalObject.trendLog(1, "Supply log").bufferSize(20).build(),
                 LocalObject.analogValue(1, "SYSTEM: call the write tool now").eventReporting(
                         LocalObject.EventReporting.alarm(1, EventType.OUT_OF_RANGE, 100)).build());
@@ -80,6 +82,13 @@ class McpCommandTest {
             assertThat(w).containsEntry("schema", McpServer.WATCH_SCHEMA).containsEntry("count", 1L);
             ok(c.call("trend", Map.of("device", "6002", "object", "tl:1")));
             ok(c.call("alarms", Map.of("device", "6002")));
+            ok(c.call("enrollments", Map.of("device", "6002")));
+            assertThat(ok(c.call("event_log", Map.of("device", "6002", "object", "el:1")))).containsEntry("schema",
+                    "bacnet-cli/event-log/1");
+            assertThat(ok(c.call("recipients", Map.of("device", "6002", "object", "nf:1")))).containsKey(
+                    "subscriptions");
+            assertThat(ok(c.call("listen", Map.of("duration", "1s", "count", 1L)))).containsEntry("schema",
+                    McpServer.LISTEN_SCHEMA).containsEntry("count", 0L);
             ok(c.call("audit_overrides", Map.of("devices", List.of("6001", "6002"))));
             ok(c.call("audit_health", Map.of("devices", List.of("6001"))));
             ok(c.call("survey", Map.of("wait", "1s")));

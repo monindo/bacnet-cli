@@ -165,7 +165,7 @@ public final class CheckoutCommand extends BaseCommand {
         Runnable cleanUp = () -> {
             synchronized (relinquished) {
                 if (cleaned.compareAndSet(false, true)) {
-                    relinquishAll(gate, commands, commanded, relinquished);
+                    relinquishAll(gate, commanded, relinquished);
                 }
             }
         };
@@ -185,7 +185,7 @@ public final class CheckoutCommand extends BaseCommand {
             }
         });
         try {
-            return runPlan(new Run(gate, format, path, site, commands, commanded, relinquished, stop), resolved,
+            return runPlan(new Run(gate, format, path, site, commanded, relinquished, stop), resolved,
                     cleanUp, unhook);
         } finally {
             finished.countDown();
@@ -193,14 +193,13 @@ public final class CheckoutCommand extends BaseCommand {
     }
 
     /** The state of a checkout that runs. */
-    private record Run(SafetyGate gate, OutputFormat format, Path path, String site, List<Change> commands,
-            List<Change> commanded, List<Relinquish> relinquished, CountDownLatch stop) {
+    private record Run(SafetyGate gate, OutputFormat format, Path path, String site, List<Change> commanded,
+            List<Relinquish> relinquished, CountDownLatch stop) {
     }
 
     private int runPlan(Run run, List<Resolved> resolved, Runnable cleanUp, Runnable unhook)
             throws InterruptedException {
         SafetyGate gate = run.gate();
-        List<Change> commands = run.commands();
         List<Change> commanded = run.commanded();
         List<Relinquish> relinquished = run.relinquished();
         CountDownLatch stop = run.stop();
@@ -212,7 +211,8 @@ public final class CheckoutCommand extends BaseCommand {
                 if (stop.getCount() == 0) {
                     break;
                 }
-                outcomes.add(run(gate, commands, r, commanded, stop));
+                context.host().progress().step("point", outcomes.size(), resolved.size());
+                outcomes.add(run(gate, r, commanded, stop));
             }
         } finally {
             cleanUp.run();
@@ -288,7 +288,7 @@ public final class CheckoutCommand extends BaseCommand {
         return List.of();
     }
 
-    private Outcome run(SafetyGate gate, List<Change> plan, Resolved r, List<Change> commanded, CountDownLatch stop)
+    private Outcome run(SafetyGate gate, Resolved r, List<Change> commanded, CountDownLatch stop)
             throws InterruptedException {
         long t0 = System.nanoTime();
         Session session = context.session();
@@ -296,7 +296,7 @@ public final class CheckoutCommand extends BaseCommand {
         if (r.change().isPresent()) {
             Change c = r.change().get();
             try {
-                gate.send(c, plan, ch -> {
+                gate.send(c, ch -> {
                     context.trace("WriteProperty " + SafetyGate.describe(ch));
                     // Under the lock: the clean-up after Ctrl+C waits for this write, then relinquishes it.
                     synchronized (commanded) {
@@ -432,8 +432,7 @@ public final class CheckoutCommand extends BaseCommand {
         return p.name().map(n -> Text.oneLine(n) + ": ").orElse("") + what + expect;
     }
 
-    private void relinquishAll(SafetyGate gate, List<Change> plan, List<Change> commanded,
-            List<Relinquish> relinquished) {
+    private void relinquishAll(SafetyGate gate, List<Change> commanded, List<Relinquish> relinquished) {
         List<Change> sent;
         synchronized (commanded) {
             sent = new ArrayList<>(commanded);
@@ -445,7 +444,7 @@ public final class CheckoutCommand extends BaseCommand {
                     Optional.of(c.value()), BACnetValue.Null.INSTANCE);
             Optional<String> error = Optional.empty();
             try {
-                gate.send(back, plan, ch -> {
+                gate.send(back, ch -> {
                     context.trace("WriteProperty " + SafetyGate.describe(ch));
                     session.await(session.client().writeProperty(ch.device(), ch.object(), ch.property(),
                             ch.value(), ch.priority().orElseThrow()));

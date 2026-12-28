@@ -43,6 +43,36 @@ The two locks keep honest mistakes out: a tool on the wrong network, a script wi
 not stop an attacker on the same network, who can send a packet with an allowed address. Keep `serve` on a network
 that you trust.
 
+## Alarms have locks of their own
+
+`serve` can send alarms, and a client can act on them in two ways. Each way has its own list of addresses, and each list
+is empty by default:
+
+- `alarms.acknowledge-from`: an acknowledgement says that a person saw the alarm. A false one hides an alarm from the
+  operators.
+- `alarms.recipients-from`: a client that changes the recipients can send the alarms to another computer, or to nobody.
+
+An address in `writes.allow-from` gets neither right: a workstation that sets a set point has no reason to move the
+alarms. As for the writes, these lists do not stop an attacker on the same network.
+
+Before the first value of a source, `serve` gives an object with limits a value inside them. A start then sends no alarm
+for a value that nobody measured.
+
+## Functions of a whole device have locks of their own
+
+Three more functions reach further than one value. Each one has its own list of addresses, and each list is empty by
+default:
+
+- `object-management`: a client creates objects. It can delete only what clients created, so that the network never
+  removes a point of your file. The number of these objects has a limit.
+- `device-control`: a client silences or restarts a device. A silenced device looks like a broken one, and nobody gets
+  its alarms. A password helps against a mistake; BACnet/IP sends it as clear text.
+- `writable` File objects: the content stays in the memory of `serve` and in the state file. A client never chooses a
+  path, and never writes a file of the computer.
+
+A restart that a client asks for concerns one device. `serve` closes it and starts it again. The program itself does not
+stop, so a client cannot take the other devices away.
+
 ## The server waits for the on-write program
 
 A write to a writable object usually means that something must happen: a relay closes, a set point goes to another

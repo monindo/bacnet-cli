@@ -29,8 +29,13 @@ Each tool runs one command with the global options of `mcp` and the JSON output.
 | `describe_object` | `props` | `device`, `object` |
 | `priority` | `priority` | `device`, `object` |
 | `watch` | `watch --count` | `device`, `objects`, `duration` (required, 1s to 300s), `count` (required, 1 to 1000), `property`, `poll` |
-| `trend` | `trend` | `device`, `object`, `from`, `to`, `last`, `limit` |
+| `trend` | `trend` | `device`, `object`, `from`, `to`, `last`, `limit`, `member` |
 | `alarms` | `alarms` | `device` or `all`, `wait` |
+| `event_log` | `event-log` | `device`, `object`, `from`, `to`, `last`, `limit` |
+| `enrollments` | `enrollments` | `device`, `class` |
+| `recipients` | `recipients show` | `device`, `object` |
+| `listen` | `listen --count` | `duration` (required, 1s to 300s), `count` (required, 1 to 1000), `device`, `messages` |
+| `audit_query` | `audit-query` | `device`, `object`, `target` or `source`, `only_object`, `operation`, `result`, `from_sequence`, `limit` |
 | `audit_overrides` | `audit overrides` | `devices` or `all`, `wait`, `priorities`, `max_objects` |
 | `audit_health` | `audit health` | `devices` or `all`, `wait`, `slow`, `drift` |
 | `survey` | `survey` | `deep`, `wait` |
@@ -45,13 +50,17 @@ and `destructiveHint: true`. Their descriptions list what the site profile allow
 
 | Tool | Command | Arguments |
 |---|---|---|
-| `write` | `write` | `device`, `object`, `value`, `priority` (required, 1 to 16) |
+| `write` | `write` | `device`, `object`, `value`, `priority` (1 to 16; required when the entry of the object lists priorities) |
 | `relinquish` | `relinquish` | `device`, `object`, `priority` (required, 1 to 16) |
 
 A write tool changes only the present-value of an object that the `mcp.writable` list of the site profile names,
 at a priority of its entry. See [Configuration files](configuration.md). The command reads the profile again for each
 call, so an edit of the list applies to the next call. The command refuses any other change with exit code 5, and
 sends nothing.
+
+For an entry without `priorities`, the agent writes without a priority. The command first reads the priority array of the
+object. It sends the write only when the device answers that the object has none. A priority in the call, and
+`relinquish`, are refused for such an entry. The tools never use the `default-priority` of the site.
 
 Each change goes to the audit trail with `"via": "mcp"`. See [Output](output.md#audit-trail).
 
@@ -98,6 +107,7 @@ Rules of version `2026-07-28`:
 | An argument that is not valid | `isError: true`, and the text `invalid arguments: ` with the reason. Nothing is sent. |
 | A result over 256 KiB | A `bacnet-cli/mcp-file/1` document: `of` (the schema of the result), `file`, `characters`, and `lists` (the size of each list of the result). The file is in the `mcp` directory of the state directory. |
 | `watch` | A `bacnet-cli/mcp-watch/1` document: `count` and `values`, the `bacnet-cli/watch/1` lines. |
+| `listen` | A `bacnet-cli/mcp-listen/1` document: `count` and `values`, the `bacnet-cli/listen/1` lines and, with `messages`, the `bacnet-cli/listen-message/1` lines. |
 
 The server keeps the 20 newest result files. At most 16 tool calls wait or run at once; they run one at a time, in
 the order of arrival. A 17th call gets `isError: true` and the text `busy: `.

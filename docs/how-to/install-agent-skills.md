@@ -1,11 +1,15 @@
 # Install agent skills
 
 An agent skill is a set of instructions that an AI coding agent reads when a task needs it. The `bacnet` command
-ships three skills:
+ships seven skills:
 
 - `bacnet-cli`: how to use the command, its names and its exit codes, and the safety rules for an agent;
 - `bacnet-troubleshoot`: how to find why a device does not answer;
-- `bacnet-serve`: how to write and test a `serve` configuration that publishes values from scripts.
+- `bacnet-serve`: how to write and test a `serve` configuration that publishes values from scripts;
+- `bacnet-survey`: how to survey a site and write the report;
+- `bacnet-commissioning`: how to write and run a checkout plan;
+- `bacnet-ede`: how to export, check and compare EDE files;
+- `bacnet-report-anomaly`: how to collect the evidence of a protocol problem.
 
 The skills have the same version as the command. They are under the MIT-0 licence: you can copy them into any
 project.

@@ -15,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -43,7 +44,7 @@ public final class Secrets {
      */
     public static char[] read(SecretReference ref, Host host, String what) {
         char[] secret = switch (ref) {
-            case SecretReference.FromFile f -> file(host.directory().resolve(f.path()), what);
+            case SecretReference.FromFile f -> file(host.secretsDirectory().resolve(f.path()), what);
             case SecretReference.FromEnv e -> host.env(e.name()).map(String::toCharArray)
                     .orElseThrow(() -> new CliException(ExitCode.USAGE, what + ": the environment variable " + e.name()
                             + " is not set"));
@@ -54,6 +55,32 @@ public final class Secrets {
         if (secret.length == 0 || secret.length > MAX_CHARS) {
             Arrays.fill(secret, '\0');
             throw new CliException(ExitCode.USAGE, what + ": expected 1 to " + MAX_CHARS + " characters");
+        }
+        return secret;
+    }
+
+    /**
+     * Reads a secret for a program that runs without a person: from a file or an environment variable.
+     *
+     * @param ref where the secret comes from
+     * @param environment the environment variables
+     * @param what what the secret is, for the messages
+     * @param max the most characters
+     * @return the secret, 1 to {@code max} characters
+     * @throws CliException with {@link ExitCode#USAGE} when the secret cannot be read, is not valid, or needs a prompt
+     */
+    public static char[] unattended(SecretReference ref, Map<String, String> environment, String what, int max) {
+        char[] secret = switch (ref) {
+            case SecretReference.FromFile f -> file(Path.of(f.path()), what);
+            case SecretReference.FromEnv e -> Optional.ofNullable(environment.get(e.name())).map(String::toCharArray)
+                    .orElseThrow(() -> new CliException(ExitCode.USAGE, what + ": the environment variable " + e.name()
+                            + " is not set"));
+            case SecretReference.FromPrompt p -> throw new CliException(ExitCode.USAGE, what + ": no person can give "
+                    + "it; give it in a file or an environment variable");
+        };
+        if (secret.length == 0 || secret.length > max) {
+            Arrays.fill(secret, '\0');
+            throw new CliException(ExitCode.USAGE, what + ": expected 1 to " + max + " characters");
         }
         return secret;
     }

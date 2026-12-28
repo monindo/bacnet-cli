@@ -20,6 +20,7 @@ import java.security.cert.X509Certificate;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
@@ -295,6 +296,84 @@ class ScCommandTest {
                 + TWO_VALUES.indent(4));
     }
 
+    /** The keys of alarms for a hub: nobody without them, whatever the address lists say; every node with them. */
+    private void alarmsOverSecureConnect(String device, String config) throws Exception {
+        String hub = startHub();
+        String client = profile(hub, "client").toString();
+        String[][] changes = {{"recipients", "add", device, "nc:1", "device:4105"},
+                {"recipients", "subscribe", device, "nf:1", "device:4105"}, {"ack", device, "ai:1", "to-offnormal"}};
+        for (boolean allowed : new boolean[] {false, true}) {
+            Path file = Files.writeString(dir.resolve("serve.yaml"), config + (allowed
+                    ? "alarms: { acknowledge-secure-connect: true, recipients-secure-connect: true }\n"
+                    : "alarms: { acknowledge-from: [127.0.0.1], recipients-from: [127.0.0.1] }\n"
+                    + "writes: { allow-secure-connect: true }\n") + "secure-connect: " + settings(hub, "server"));
+            TestSite.Running serve = site.start("serve", file.toString(), "--duration", "60s");
+            running(serve);
+            String events = "";
+            for (int i = 0; i < 20 && !events.contains("high-limit"); i++) { // found by the work of each second
+                Thread.sleep(250);
+                events = site.runWithoutTimeouts("--sc-profile", client, "alarms", device).out();
+            }
+            assertThat(events).contains("high-limit");
+            for (String[] change : changes) {
+                List<String> args = new ArrayList<>(List.of("--sc-profile", client, "--yes"));
+                args.addAll(List.of(change));
+                CliRun r = site.runWithoutTimeouts(args.toArray(String[]::new));
+                assertThat(r.code()).as(String.join(" ", change) + r.err()).isEqualTo(allowed ? 0 : 4);
+            }
+            String who = allowed ? "every node of the BACnet/SC hub" : "nowhere";
+            assertThat(serve.out().toString()).contains("alarms: acknowledged from " + who
+                    + "; recipients changed from " + who);
+            serve.interrupt();
+        }
+    }
+
+    private static final String ALARMS = """
+              - { id: ai:1, name: Level, value: 90, alarm: { class: 1, high: 80 } }
+              - { id: nc:1, name: Critical, notify: { ack-required: [to-offnormal] } }
+              - { id: nf:1, name: Forwarder }
+            """;
+
+    @Test
+    void aNodeOfTheHubHandlesAlarmsOnlyWhenTheFileAllowsIt() throws Exception {
+        alarmsOverSecureConnect("4104", "device: { instance: 4104, name: Served }\nobjects:\n" + ALARMS);
+    }
+
+    @Test
+    void aNodeOfTheHubHandlesTheAlarmsOfADeviceBehindTheGatewayOnlyWhenTheFileAllowsIt() throws Exception {
+        alarmsOverSecureConnect("4101", "gateway: { instance: 4000, name: Gateway, network: 1, virtual-network: 4001 }\n"
+                + "devices:\n  - device: { instance: 4101, name: Room 101 }\n    objects:\n" + ALARMS.indent(4));
+    }
+
+    @Test
+    void anAlarmReachesTheEventLogOfAnotherNodeOfTheHub() throws Exception {
+        String hub = startHub();
+        Path receiver = Files.writeString(dir.resolve("receiver.yaml"), """
+                device: { instance: 4105, name: Receiver }
+                objects:
+                  - { id: el:1, name: Events }
+                secure-connect: """ + " " + settings(hub, "client"));
+        TestSite.Running logs = site.start("serve", receiver.toString(), "--duration", "60s");
+        running(logs);
+        Path file = Files.writeString(dir.resolve("serve.yaml"), """
+                device: { instance: 4104, name: Served }
+                objects:
+                  - { id: ai:1, name: Level, value: 90, alarm: { class: 1, high: 80, delay: 1s } }
+                  - { id: nc:1, name: Critical, notify: { recipients: [{ to: "device:4105", confirmed: true }] } }
+                secure-connect: """ + " " + settings(hub, "server"));
+        TestSite.Running serve = site.start("serve", file.toString(), "--duration", "60s");
+        running(serve);
+        String client = profile(hub, "client").toString();
+        CliRun r = null;
+        for (int i = 0; i < 20 && (r == null || !r.out().contains("high-limit")); i++) {
+            Thread.sleep(500);
+            r = site.runWithoutTimeouts("--sc-profile", client, "--output", "csv", "event-log", "4105", "el:1");
+        }
+        assertThat(r.out()).as(r.err() + serve.out()).contains("high-limit", "4104");
+        serve.interrupt();
+        logs.interrupt();
+    }
+
     private Path served(String hub) throws Exception {
         return Files.writeString(dir.resolve("serve.yaml"), "device: { instance: 4104, name: Served }\nobjects:\n"
                 + TWO_VALUES + "secure-connect: " + settings(hub, "server"));
@@ -384,6 +463,83 @@ class ScCommandTest {
         CliRun r = site.runWithoutTimeouts("--sc-profile", profile(hub, "client").toString(), "read", "6001", "ai:1");
         assertThat(r.code()).as(r.err()).isZero();
         sim.interrupt();
+    }
+
+    /** The permissions of sim behind a hub: nobody by default, every node of the hub with the word secure-connect. */
+    private void simOverSecureConnect(String... mode) throws Exception {
+        String hub = startHub();
+        String client = profile(hub, "client").toString();
+        String server = profile(hub, "server").toString();
+        Path plant = dir.resolve("sim.yaml");
+        Path snapshot = dir.resolve("plant.json");
+        Files.writeString(plant, "device: { instance: 4104, name: Served }\nobjects:\n" + ALARMS
+                + "  - { id: \"analog-value,1\", name: Setpoint, writable: true, value: 5 }\nsecure-connect: "
+                + settings(hub, "server"));
+        TestSite.Running serve = site.start("serve", plant.toString(), "--duration", "60s");
+        running(serve);
+        CliRun taken = site.runWithoutTimeouts("--sc-profile", client, "snapshot", "4104", "--file",
+                snapshot.toString());
+        assertThat(taken.code()).as(taken.err()).isZero();
+        serve.interrupt();
+        String[][] changes = {{"write", "4104", "av:1", "6", "--priority", "8"},
+                {"recipients", "add", "4104", "nc:1", "device:4105"}, {"ack", "4104", "ai:1", "to-offnormal"}};
+        for (boolean allowed : new boolean[] {false, true}) {
+            List<String> args = new ArrayList<>(List.of("--sc-profile", server, "sim", "--from", snapshot.toString(),
+                    "--duration", "60s"));
+            args.addAll(List.of(mode));
+            if (allowed) {
+                args.addAll(List.of("--allow-write", "secure-connect", "--allow-ack", "secure-connect",
+                        "--allow-recipients", "secure-connect"));
+            }
+            TestSite.Running sim = site.start(args.toArray(String[]::new));
+            running(sim);
+            String events = "";
+            for (int i = 0; i < 20 && !events.contains("high-limit"); i++) {
+                Thread.sleep(250);
+                events = site.runWithoutTimeouts("--sc-profile", client, "alarms", "4104").out();
+            }
+            assertThat(events).contains("high-limit");
+            for (String[] change : changes) {
+                List<String> run = new ArrayList<>(List.of("--sc-profile", client, "--yes"));
+                run.addAll(List.of(change));
+                CliRun r = site.runWithoutTimeouts(run.toArray(String[]::new));
+                assertThat(r.code()).as(String.join(" ", change) + r.err()).isEqualTo(allowed ? 0 : 4);
+            }
+            assertThat(sim.out().toString()).contains("writes: " + (allowed
+                    ? "permitted from every node of the BACnet/SC hub" : "refused"));
+            sim.interrupt();
+        }
+    }
+
+    @Test
+    void aNodeOfTheHubChangesASimulatedDeviceOnlyWhenTheOptionsAllowIt() throws Exception {
+        simOverSecureConnect("--device", "4104");
+    }
+
+    @Test
+    void aNodeOfTheHubChangesASimulatedDeviceBehindTheGatewayOnlyWhenTheOptionsAllowIt() throws Exception {
+        simOverSecureConnect("--gateway", "7000", "--network", "5", "--virtual-network", "6");
+    }
+
+    @Test
+    void anAddressPermitsNothingBehindAHubAndTheHubNeedsBacnetSc() throws Exception {
+        String ede = dir.resolve("ede").toString();
+        try (TestSite source = new TestSite(dir.resolve("source"))) {
+            assertThat(source.run("ede", "export", "6001", "--dir", ede, "--prefix", "Plant").code()).isZero();
+        }
+        String[] sim = {"sim", "--ede", ede, "--prefix", "Plant", "--device", "6001"};
+        String hub = "wss://127.0.0.1:1"; // never reached
+        List<String> args = new ArrayList<>(List.of("--sc-profile", profile(hub, "server").toString()));
+        args.addAll(List.of(sim));
+        args.addAll(List.of("--allow-write", "192.0.2.1"));
+        CliRun r = site.run(args.toArray(String[]::new));
+        assertThat(r.code()).isEqualTo(2);
+        assertThat(r.err()).contains("a node of a BACnet/SC hub has no IP address");
+        args = new ArrayList<>(List.of(sim));
+        args.addAll(List.of("--allow-ack", "secure-connect"));
+        r = site.run(args.toArray(String[]::new));
+        assertThat(r.code()).isEqualTo(2);
+        assertThat(r.err()).contains("--allow-ack: secure-connect needs a BACnet/SC network");
     }
 
     @Test

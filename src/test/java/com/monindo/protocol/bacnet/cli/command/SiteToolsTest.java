@@ -239,7 +239,8 @@ class SiteToolsTest {
         CliRun h = site.onTerminal("survey", "--wait", "1s", "--report", html.toString());
         assertThat(h.code()).as(h.err()).isZero();
         assertThat(h.out()).contains("DEVICE", "6002");
-        assertThat(Files.readString(html)).contains("<h1>Site survey</h1>", "Annex &lt;b&gt;&amp;&lt;/b&gt;")
+        assertThat(Files.readString(html)).contains("<header><strong>Monindo</strong> bacnet</header>", "<footer>Monindo bacnet ",
+                "<h1>Site survey</h1>", "Annex &lt;b&gt;&amp;&lt;/b&gt;")
                 .doesNotContain("<b>&</b>", "<script");
         Path md = dir.resolve("site.md");
         assertThat(site.run("survey", "--wait", "1s", "--report", md.toString()).code()).isZero();
@@ -286,7 +287,7 @@ class SiteToolsTest {
                 .endsWith("End of BACnet Protocol Implementation Conformance Statement\n");
         Path f = dir.resolve("device.epics");
         assertThat(site.run("epics", "6001", "--file", f.toString()).code()).isZero();
-        String time = "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z"; // the two runs can be in different seconds
+        String time = "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z|local-(date|time): .*"; // the clock moves between the runs
         assertThat(r.out()).containsPattern(time);
         assertThat(Files.readString(f).replaceAll(time, "TIME")).isEqualTo(r.out().replaceAll(time, "TIME"));
         assertThat(site.run("epics", "6001", "--force").code()).isEqualTo(2);

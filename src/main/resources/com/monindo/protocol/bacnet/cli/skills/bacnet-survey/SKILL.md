@@ -66,7 +66,14 @@ metadata:
    bacnet --read-only --output json recipients show 1001 1
    ```
 
-   Report a class with no destination, a broadcast destination, and a destination that you cannot identify.
+   Report a class with no destination, a broadcast destination, and a destination that you cannot identify. When a
+   destination is a device with a `notification-forwarder` object, read its lists too: the operators are there. A device
+   with an `event-log` object can tell which alarms come most often.
+
+   ```
+   bacnet --read-only --output json recipients show 1002 nf:1
+   bacnet --read-only --output json event-log 1002 el:1 --last 200
+   ```
 
 7. **Take a snapshot.** Keep it with the report. Later, `diff` compares the site with it.
 

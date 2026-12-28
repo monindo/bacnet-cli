@@ -63,7 +63,8 @@ class McpServerTest {
             Map<String, Object> list = c.result("tools/list", null);
             List<String> names = list(list.get("tools")).stream().map(t -> (String) map(t).get("name")).toList();
             assertThat(names).containsExactly("discover", "read", "read_multiple", "list_objects",
-                    "describe_object", "priority", "watch", "trend", "alarms", "audit_overrides", "audit_health",
+                    "describe_object", "priority", "watch", "trend", "alarms", "event_log",
+                    "enrollments", "recipients", "listen", "audit_query", "audit_overrides", "audit_health",
                     "survey", "snapshot");
             for (Object t : list(list.get("tools"))) {
                 Map<String, Object> tool = map(t);

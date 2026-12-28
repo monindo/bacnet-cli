@@ -1,11 +1,14 @@
 package com.monindo.protocol.bacnet.cli.output;
 
+import com.monindo.protocol.bacnet.BACnetProtocolException;
 import com.monindo.protocol.bacnet.BACnetValue;
 import com.monindo.protocol.bacnet.ObjectIdentifier;
 import com.monindo.protocol.bacnet.ObjectType;
 import com.monindo.protocol.bacnet.PropertyIdentifier;
 import com.monindo.protocol.bacnet.cli.json.Json;
 import com.monindo.protocol.bacnet.json.BACnetJson;
+import com.monindo.protocol.bacnet.type.Address;
+import com.monindo.protocol.bacnet.type.Recipient;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
@@ -131,7 +134,39 @@ public final class Values {
             }
             return set.isEmpty() ? "normal" : String.join(", ", set);
         }
+        if (name.equals("time-synchronization-recipients") || name.equals("utc-time-synchronization-recipients")
+                || name.equals("restart-notification-recipients")) {
+            try {
+                Recipient r = Recipient.TYPE.decode(value);
+                return r instanceof Recipient.Unknown ? plain(value) : recipient(r);
+            } catch (BACnetProtocolException e) {
+                return plain(value);
+            }
+        }
         return plain(value);
+    }
+
+    /**
+     * A recipient of notifications or of the time as text.
+     *
+     * @param r the recipient
+     * @return {@code device:1001}, {@code 192.0.2.10:47808}, {@code net 5 mac 0a} or {@code unknown}
+     */
+    public static String recipient(Recipient r) {
+        return switch (r) {
+            case Recipient.OfDevice d -> "device:" + d.value().instance();
+            case Recipient.OfAddress a -> address(a.value());
+            case Recipient.Unknown u -> "unknown";
+        };
+    }
+
+    private static String address(Address a) {
+        byte[] mac = a.macAddress().octets();
+        if (a.networkNumber() == 0 && mac.length == 6) {
+            return (mac[0] & 0xFF) + "." + (mac[1] & 0xFF) + "." + (mac[2] & 0xFF) + "." + (mac[3] & 0xFF) + ":"
+                    + (((mac[4] & 0xFF) << 8) | (mac[5] & 0xFF));
+        }
+        return "net " + a.networkNumber() + " mac " + (mac.length == 0 ? "(broadcast)" : HexFormat.of().formatHex(mac));
     }
 
     /**

@@ -4,12 +4,13 @@
   "skills": [
     {
       "name": "bacnet-cli",
-      "description": "Use the bacnet command to find BACnet/IP and BACnet/SC devices, read and change their values, follow values, read trend logs, alarms, schedules and files, receive alarm and event notifications and manage their recipients, audit a site, take snapshots, export and check EDE files, and simulate devices. Use it for any task about a BACnet device, a building automation point (such as analog-input,1 or present-value), a BACnet site, or the bacnet command.",
+      "description": "Use the bacnet command to find BACnet/IP and BACnet/SC devices, read and change their values, follow values, read trend logs, event logs, alarms, schedules and files, receive alarm and event notifications and manage their recipients, write to control groups, send text messages, call vendor services, change BBMD tables, query audit logs, audit a site, take snapshots, export and check EDE files, and simulate devices. Use it for any task about a BACnet device, a building automation point (such as analog-input,1 or present-value), a BACnet site, or the bacnet command.",
       "files": [
         "bacnet-cli/SKILL.md",
         "bacnet-cli/references/events.md",
         "bacnet-cli/references/objects.md",
         "bacnet-cli/references/priorities.md",
+        "bacnet-cli/references/services.md",
         "bacnet-cli/references/status.md",
         "bacnet-cli/references/units.md",
         "bacnet-cli/LICENSE"
@@ -26,7 +27,7 @@
     },
     {
       "name": "bacnet-serve",
-      "description": "Write a configuration for bacnet serve, which publishes values from scripts, files, HTTP services, standard input and generators as BACnet objects, and test it with --check and on one computer. Use it when a human wants a value of a script, a sensor file or a web API to show as a BACnet point, or wants a BACnet write to run a script.",
+      "description": "Write a configuration for bacnet serve, which publishes values from scripts, files, HTTP services, standard input and generators as BACnet objects, and test it with --check and on one computer. Use it when a human wants a value of a script, a sensor file or a web API to show as a BACnet point, wants a BACnet write to run a script, wants a value to send a BACnet alarm, wants a schedule, a trend log or a time master, or wants to publish a file or let a client create objects or restart the device.",
       "files": [
         "bacnet-serve/SKILL.md",
         "bacnet-serve/references/config.md",
@@ -62,7 +63,7 @@
     },
     {
       "name": "bacnet-report-anomaly",
-      "description": "Collect the evidence of a BACnet protocol problem with the bacnet command, an anomaly report or a probe report of a device, and prepare an issue for the maintainers of the BACnet libraries. Use it when a device gives an answer that the command cannot decode, when a warning ends with (report <id>), when a device works with other tools but not with bacnet, or when the human asks to report a bug of the libraries.",
+      "description": "Collect the evidence of a BACnet protocol problem with the bacnet command, an anomaly report or a probe report of a device, and prepare the issue or the e-mail for the maintainers of the BACnet libraries. Use it when a device gives an answer that the command cannot decode, when a warning ends with (report <id>), when a device works with other tools but not with bacnet, or when the human asks to report a bug of the libraries.",
       "files": [
         "bacnet-report-anomaly/SKILL.md",
         "bacnet-report-anomaly/references/issue.md",

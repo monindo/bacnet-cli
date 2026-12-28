@@ -43,7 +43,7 @@ bacnet --site plant backup 1001 --dir backup-1001
 
 The command sends start-backup, reads each file of Configuration_Files, then sends end-backup. When a read fails,
 or when you press Ctrl+C, it still sends end-backup. The directory gets `backup.json` and one file for each File
-object. See [Snapshot, probe report and backup set](../reference/files.md#backup-set).
+object. See [Snapshot, reports of the checks and backup set](../reference/files.md#backup-set).
 
 ## Restore
 

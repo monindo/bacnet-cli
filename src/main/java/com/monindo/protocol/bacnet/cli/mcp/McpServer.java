@@ -81,6 +81,8 @@ public final class McpServer {
     public static final String FILE_SCHEMA = "bacnet-cli/mcp-file/1";
     /** The schema of the values of the tool {@code watch}. */
     public static final String WATCH_SCHEMA = "bacnet-cli/mcp-watch/1";
+    /** The schema of the notifications of the tool {@code listen}. */
+    public static final String LISTEN_SCHEMA = "bacnet-cli/mcp-listen/1";
 
     static final String META_VERSION = "io.modelcontextprotocol/protocolVersion";
     static final String META_CAPABILITIES = "io.modelcontextprotocol/clientCapabilities";
@@ -781,7 +783,7 @@ public final class McpServer {
                 }
             }
             Map<String, Object> m = new LinkedHashMap<>();
-            m.put("schema", WATCH_SCHEMA);
+            m.put("schema", tool.name().equals("listen") ? LISTEN_SCHEMA : WATCH_SCHEMA);
             m.put("count", values.size());
             m.put("values", values);
             doc = m;

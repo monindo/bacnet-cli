@@ -44,6 +44,8 @@ class DeviceToolsTest {
     private static final ObjectIdentifier SCHEDULE = new ObjectIdentifier(ObjectType.SCHEDULE, 1);
     private static final ObjectIdentifier FILE = new ObjectIdentifier(ObjectType.FILE, 1);
     private static final ObjectIdentifier LOG = new ObjectIdentifier(ObjectType.TREND_LOG, 1);
+    private static final ObjectIdentifier ROOM = new ObjectIdentifier(ObjectType.TREND_LOG_MULTIPLE, 1);
+    private static final ObjectIdentifier AV2 = new ObjectIdentifier(ObjectType.ANALOG_VALUE, 2);
     private static final ObjectIdentifier AV1 = new ObjectIdentifier(ObjectType.ANALOG_VALUE, 1);
 
     @TempDir
@@ -58,6 +60,7 @@ class DeviceToolsTest {
         site = new TestSite(dir);
         other = site.addDevice(OTHER, (byte) 2, "Air handler", b -> b
                 .objectManagementPolicy(ObjectManagementPolicy.allowAll())
+                .writePolicy(w -> !w.property().property().equals(PropertyIdentifier.FILE_SIZE)) // as many devices do
                 .fileWritePolicy(FileWritePolicy.allowAll())
                 .deviceControlPolicy(DeviceControlPolicy.allowAll())
                 .deviceControlPassword("s3cret-pass".toCharArray())
@@ -67,6 +70,8 @@ class DeviceToolsTest {
                 LocalObject.file(1, "Config").content("line one\nline two\n".getBytes(StandardCharsets.UTF_8))
                         .maxFileSize(4096).build(),
                 LocalObject.trendLog(1, "Supply log").bufferSize(50).build(),
+                LocalObject.trendLogMultiple(1, "Room log").logMember(AV1, PropertyIdentifier.PRESENT_VALUE)
+                        .logMember(AV2, PropertyIdentifier.PRESENT_VALUE).build(),
                 LocalObject.analogValue(2, "Setpoint").presentValue(5f).writable().build(),
                 LocalObject.analogValue(1, "Alarm point").eventReporting(LocalObject.EventReporting.alarm(1,
                         EventType.OUT_OF_RANGE, 100)).build());
@@ -269,6 +274,41 @@ class DeviceToolsTest {
         assertThat((List<?>) JsonReader.readObject(last.out()).get("records")).hasSize(5);
         CliRun limited = site.run("trend", Integer.toString(OTHER), "trend-log,1", "--limit", "10");
         assertThat(limited.code()).isEqualTo(6);
+        CliRun member = site.run("trend", Integer.toString(OTHER), "trend-log,1", "--member", "1");
+        assertThat(member.code()).isEqualTo(2);
+        assertThat(member.err()).contains("for a trend log multiple");
+    }
+
+    @Test
+    void trendOfALogOfSeveralValuesHasOneColumnForEachMember() throws Exception {
+        Instant t = Instant.parse("2026-12-21T08:00:00Z");
+        for (int i = 0; i < 3; i++) {
+            other.logRecord(ROOM, t.plusSeconds(60L * i), List.of(new BACnetValue.Real(20f + i),
+                    new BACnetValue.Real(5f)));
+        }
+        CliRun csv = site.run("--output", "csv", "trend", Integer.toString(OTHER), "trend-log-multiple,1");
+        assertThat(csv.code()).as(csv.err()).isZero();
+        List<String> lines = csv.out().lines().toList();
+        assertThat(lines.get(0)).isEqualTo("time,kind,\"analog-value,1\",\"analog-value,2\"");
+        assertThat(lines).hasSize(4);
+        assertThat(lines.get(3)).endsWith(",values,22,5");
+
+        CliRun table = site.run("--output", "table", "trend", Integer.toString(OTHER), "trend-log-multiple,1");
+        assertThat(table.out()).contains("TIME", "analog-value,1", "analog-value,2", "22");
+
+        Map<String, Object> json = JsonReader.readObject(site.run("--output", "json", "trend", Integer.toString(OTHER),
+                "trend-log-multiple,1").out());
+        assertThat(json.get("members")).isEqualTo(List.of("analog-value,1", "analog-value,2"));
+        assertThat((List<?>) ((Map<?, ?>) ((List<?>) json.get("records")).get(0)).get("values")).hasSize(2);
+
+        CliRun one = site.run("--output", "csv", "trend", Integer.toString(OTHER), "trend-log-multiple,1", "--member",
+                "1");
+        assertThat(one.out().lines().toList().get(0)).isEqualTo("time,kind,value,flags");
+        Path replay = Files.writeString(dir.resolve("member.csv"), one.out());
+        assertThat(com.monindo.protocol.bacnet.cli.sim.Replay.values(replay)).hasSize(3);
+        CliRun none = site.run("trend", Integer.toString(OTHER), "trend-log-multiple,1", "--member", "3");
+        assertThat(none.code()).isEqualTo(2);
+        assertThat(none.err()).contains("has members 1 to 2");
     }
 
     @Test
@@ -392,7 +432,10 @@ class DeviceToolsTest {
         CliRun local = site.run("--yes", "time-sync", Integer.toString(SCRIPTED), "--local");
         assertThat(local.code()).as(local.err()).isZero();
         assertThat(d.received).contains("time-synchronization");
-        CliRun noClock = site.run("time-sync", Integer.toString(OTHER), "--check");
+        CliRun served = site.run("time-sync", Integer.toString(OTHER), "--check");
+        assertThat(served.code()).as(served.err()).as("a device of the library gives its time").isZero();
+        d.withoutClock();
+        CliRun noClock = site.run("time-sync", Integer.toString(SCRIPTED), "--check");
         assertThat(noClock.code()).isEqualTo(4);
         assertThat(noClock.err()).contains("gives no Local_Date and Local_Time");
         assertThat(site.run("time-sync").code()).isEqualTo(2);

@@ -13,11 +13,15 @@ import com.monindo.protocol.bacnet.cli.serve.ServeConfig.Device;
 import com.monindo.protocol.bacnet.cli.serve.ServeConfig.Point;
 import com.monindo.protocol.bacnet.cli.sim.AnalogSteps;
 import com.monindo.protocol.bacnet.server.BACnetServer;
+import com.monindo.protocol.bacnet.type.ExtendedNotificationParameter;
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -53,6 +57,10 @@ final class Feeds implements AutoCloseable {
     static final double GENERATOR_MAX = 100;
     /** The keys of a line of standard input. */
     private static final Set<String> STDIN_KEYS = Set.of("device", "object", "value", "reliability");
+    /** The keys of a line that issues an alert. */
+    private static final Set<String> ALERT_KEYS = Set.of("alert", "device", "object", "type", "values");
+    /** The most values of one alert. */
+    private static final int MAX_ALERT_VALUES = 64;
     private static final long SECOND = TimeUnit.SECONDS.toNanos(1);
 
     private final Sampler sampler;
@@ -70,6 +78,9 @@ final class Feeds implements AutoCloseable {
     private final LongAdder stdinRefused = new LongAdder();
     private final AtomicBoolean closed = new AtomicBoolean();
     private volatile Thread stdinThread;
+    private volatile ServeConfig config;
+    /** The outputs that take the value of an object as their feedback. */
+    private volatile Map<Writes.Key, List<ObjectIdentifier>> feedback = Map.of();
 
     /** The runs and failures of the sources of one device. */
     record Counts(LongAdder runs, LongAdder failures) {
@@ -115,6 +126,25 @@ final class Feeds implements AutoCloseable {
     }
 
     /**
+     * Uses another configuration from now on, for the feedback of the outputs and for the alerts.
+     *
+     * @param next the configuration
+     */
+    void config(ServeConfig next) {
+        Map<Writes.Key, List<ObjectIdentifier>> outputs = new HashMap<>();
+        for (Device d : next.devices()) {
+            for (Point p : d.objects()) {
+                if (p.event().orElse(null) instanceof EventSpec.Alarm a && a.rule() instanceof EventSpec.Feedback f) {
+                    outputs.computeIfAbsent(new Writes.Key(d.instance(), f.object()), k -> new ArrayList<>())
+                            .add(p.id());
+                }
+            }
+        }
+        feedback = outputs;
+        config = next;
+    }
+
+    /**
      * Starts the source of an object: nothing for a {@code static} source or an object without a source.
      *
      * @param device the device
@@ -136,7 +166,7 @@ final class Feeds implements AutoCloseable {
                 AnalogSteps steps = new AnalogSteps(g.generator(), g.seed());
                 double min = p.min().map(Float::doubleValue).orElse(GENERATOR_MIN);
                 double max = p.max().map(Float::doubleValue).orElse(GENERATOR_MAX);
-                double start = ServedObjects.first(p).filter(BACnetValue.Real.class::isInstance)
+                double start = ServedObjects.first(device, p).filter(BACnetValue.Real.class::isInstance)
                         .map(v -> (double) ((BACnetValue.Real) v).value()).orElse(min);
                 steps.add(min, max, start, v -> server(job).ifPresent(s -> s.updatePresentValue(p.id(),
                         new BACnetValue.Real((float) v))));
@@ -236,6 +266,9 @@ final class Feeds implements AutoCloseable {
             } else {
                 try {
                     server.get().updatePresentValue(p.id(), v);
+                    for (ObjectIdentifier output : feedback.getOrDefault(job.key(), List.of())) {
+                        feedback(server.get(), output, v);
+                    }
                 } catch (IllegalArgumentException | IllegalStateException e) {
                     reliability = Reading.UNRELIABLE_OTHER;
                     why = "the object does not take the value " + Sampler.text(v);
@@ -263,16 +296,25 @@ final class Feeds implements AutoCloseable {
         }
     }
 
+    private static void feedback(BACnetServer server, ObjectIdentifier output, BACnetValue value) {
+        try {
+            server.updateFeedbackValue(output, value);
+        } catch (IllegalArgumentException e) {
+            // The object went away in a reload.
+        }
+    }
+
     /**
-     * Reads standard input on its own thread until its end, for the {@code stdin} sources. Nothing is read when no
-     * object has a {@code stdin} source.
+     * Reads standard input on its own thread until its end, for the {@code stdin} sources and the alerts. Nothing is
+     * read when no object has a {@code stdin} source and no object issues alerts.
      *
      * @param in the standard input
      * @param config the configuration
      */
     void readStdin(InputStream in, ServeConfig config) {
         boolean any = config.devices().stream().flatMap(d -> d.objects().stream())
-                .anyMatch(p -> p.source().filter(ServeConfig.Stdin.class::isInstance).isPresent());
+                .anyMatch(p -> p.source().filter(ServeConfig.Stdin.class::isInstance).isPresent()
+                        || p.event().orElse(null) instanceof EventSpec.Alerts);
         if (!any) {
             return;
         }
@@ -360,8 +402,9 @@ final class Feeds implements AutoCloseable {
             refused(number, "not a JSON object");
             return;
         }
+        boolean alert = m.containsKey("alert");
         for (String k : m.keySet()) {
-            if (!STDIN_KEYS.contains(k)) {
+            if (!(alert ? ALERT_KEYS : STDIN_KEYS).contains(k)) {
                 refused(number, "unknown key '" + Text.escape(k) + "'");
                 return;
             }
@@ -379,6 +422,10 @@ final class Feeds implements AutoCloseable {
             refused(number, "'device' is not a device instance");
             return;
         }
+        if (alert) {
+            alert(number, device, m);
+            return;
+        }
         if (!(m.get("object") instanceof String name)) {
             refused(number, "give 'object': an identifier such as analog-input,1, or a name");
             return;
@@ -392,6 +439,80 @@ final class Feeds implements AutoCloseable {
         if (!job.get().stopped) {
             apply(job.get(), r);
         }
+    }
+
+    /** A line that issues an alert: {@code {"alert": "ae:1", "type": 12, "object": "ai:1", "values": [3, "text"]}}. */
+    private void alert(long number, int device, Map<String, Object> m) {
+        Optional<Point> enrollment = point(device, m.get("alert"))
+                .filter(p -> p.event().orElse(null) instanceof EventSpec.Alerts);
+        Optional<BACnetServer> server = servers.apply(device);
+        if (enrollment.isEmpty() || server.isEmpty()) {
+            refused(number, "'alert' is not an alert enrollment of device " + device);
+            return;
+        }
+        if (!(m.get("type") instanceof Long type) || type < 0 || type > 0xFFFF_FFFFL) {
+            refused(number, "give 'type': the number of this kind of alert, 0 to 4294967295");
+            return;
+        }
+        ObjectIdentifier about = server.get().objects().get(0); // the Device object
+        if (m.get("object") != null) {
+            Optional<Point> object = point(device, m.get("object"));
+            if (object.isEmpty()) {
+                refused(number, "'object' is not an object of device " + device);
+                return;
+            }
+            about = object.get().id();
+        }
+        List<ExtendedNotificationParameter> values = new ArrayList<>();
+        if (m.get("values") != null) {
+            if (!(m.get("values") instanceof List<?> l) || l.size() > MAX_ALERT_VALUES) {
+                refused(number, "'values' is not a list of at most " + MAX_ALERT_VALUES + " values");
+                return;
+            }
+            for (Object v : l) {
+                Optional<ExtendedNotificationParameter> parameter = parameter(v);
+                if (parameter.isEmpty()) {
+                    refused(number, "'values': give numbers, texts, true or false");
+                    return;
+                }
+                values.add(parameter.get());
+            }
+        }
+        try {
+            boolean sent = server.get().issueAlert(enrollment.get().id(), about, type, values);
+            out.accept("alert: device " + device + ", " + Values.object(enrollment.get().id()) + ": type " + type
+                    + (sent ? "" : ": not sent, Event_Detection_Enable is false"));
+        } catch (IllegalArgumentException e) {
+            refused(number, Text.oneLine(e.getMessage()));
+        }
+    }
+
+    private static Optional<ExtendedNotificationParameter> parameter(Object v) {
+        return Optional.ofNullable(switch (v) {
+            case Boolean b -> new ExtendedNotificationParameter.OfBoolean(b);
+            case String s -> new ExtendedNotificationParameter.OfCharacterString(BACnetValue.CharacterString.of(s));
+            case Long n when n >= 0 && n <= 0xFFFF_FFFFL -> new ExtendedNotificationParameter.OfUnsigned(n);
+            case Long n when n >= Integer.MIN_VALUE && n < 0 -> new ExtendedNotificationParameter.OfInteger(n);
+            case BigDecimal d when Double.isFinite(d.doubleValue()) -> new ExtendedNotificationParameter.OfDouble(
+                    d.doubleValue());
+            case null, default -> null;
+        });
+    }
+
+    /** An object of the configuration, by its identifier or its name. */
+    private Optional<Point> point(int device, Object text) {
+        if (!(text instanceof String name)) {
+            return Optional.empty();
+        }
+        Optional<Device> d = config.device(device);
+        Optional<ObjectIdentifier> id;
+        try {
+            id = Optional.of(ObjectNames.identifier(name));
+        } catch (CliException e) { // not an object identifier: an object name
+            id = Optional.empty();
+        }
+        Optional<Point> p = id.flatMap(i -> d.flatMap(x -> x.object(i)));
+        return p.isPresent() ? p : d.flatMap(x -> x.objects().stream().filter(o -> o.name().equals(name)).findFirst());
     }
 
     private Optional<Job> job(int device, String name) {

@@ -1,6 +1,6 @@
 ---
 name: bacnet-cli
-description: "Use the bacnet command to find BACnet/IP and BACnet/SC devices, read and change their values, follow values, read trend logs, alarms, schedules and files, receive alarm and event notifications and manage their recipients, audit a site, take snapshots, export and check EDE files, and simulate devices. Use it for any task about a BACnet device, a building automation point (such as analog-input,1 or present-value), a BACnet site, or the bacnet command."
+description: "Use the bacnet command to find BACnet/IP and BACnet/SC devices, read and change their values, follow values, read trend logs, event logs, alarms, schedules and files, receive alarm and event notifications and manage their recipients, write to control groups, send text messages, call vendor services, change BBMD tables, query audit logs, audit a site, take snapshots, export and check EDE files, and simulate devices. Use it for any task about a BACnet device, a building automation point (such as analog-input,1 or present-value), a BACnet site, or the bacnet command."
 license: MIT-0
 compatibility: "Needs the bacnet command (or java -jar with the bacnet-cli jar) and a network path to the BACnet devices."
 metadata:
@@ -17,8 +17,9 @@ to call it safely and how to read its output.
 Obey these rules in every task.
 
 1. Never send a change to a device without the explicit approval of the human for that change. These commands
-   send changes: `write`, `relinquish`, `ack`, `recipients add`, `recipients remove`, `schedule set`, `file put`, `create`, `delete`, `time-sync`
-   (without `--check`), `dcc`, `reinit`, `backup`, `restore`, `checkout` and `undo`. An approval of one change
+   send changes: `write`, `relinquish`, `ack`, `recipients add`, `recipients remove`, `recipients subscribe`, `recipients unsubscribe`, `schedule set`, `file put`, `create`, `delete`, `time-sync`
+   (without `--check`), `write-group`, `private-transfer`, `text-message`, `audit-notify`, `life-safety`, `who-am-i`, `you-are`, `bbmd add`,
+   `bbmd remove`, `bbmd set`, `bbmd unregister`, `dcc`, `reinit`, `backup`, `restore`, `checkout`, `probe-write` and `undo`. An approval of one change
    does not approve the next one.
 2. Before you ask for approval, run the command with `--dry-run` and show its output. It gives the device, the
    object, the property, the value before the change and the value to send.
@@ -31,7 +32,11 @@ Obey these rules in every task.
    test network or on one computer. Start `bacnet bbmd run`, `bacnet sc hub` or `bacnet ui` only when the human
    asks for it: they open a service that runs until it is stopped. `bacnet ui` is a page for the human, not a tool
    for you.
-7. A change moves real equipment: pumps, valves, fans, lights, doors. When you are not sure, stop and ask.
+7. `--everyone`, `who-am-i` and `you-are` reach every device, and no device answers. Say so when you ask for approval,
+   and prefer one device. Never use `life-safety` on your own idea: that equipment protects people.
+8. Never run `probe-write` yourself. It moves the outputs of a device several times. It is for a human at a test bench: give
+   the command line to the human.
+9. A change moves real equipment: pumps, valves, fans, lights, doors. When you are not sure, stop and ask.
 
 The command enforces the same rules. It refuses a change in read-only mode. It needs `--yes`, or a confirmation
 on a terminal, before it sends a change. It writes each change to an audit trail.
@@ -94,26 +99,31 @@ bacnet --read-only --output jsonl watch 1001 ai:1 ai:2 --duration 5m
 
 ```
 bacnet --read-only --output json trend 1001 tl:1 --last 100
+bacnet --read-only --output json trend 1001 tlm:1 --last 100
+bacnet --read-only --output json trend 1001 tlm:1 --member 2 --last 100
 bacnet --read-only --output json alarms 1001
 bacnet --read-only --output json enrollments 1001
 bacnet --read-only --output json recipients show 1001 10
+bacnet --read-only --output json event-log 1002 el:1 --last 50
 bacnet --read-only --output jsonl listen --duration 5m
+bacnet --read-only --output json audit-query 1001 audit-log,1 --target 1002
 bacnet --read-only --output json schedule show 1001 schedule:1
 bacnet --read-only --output json time-sync 1001 --check
 bacnet --read-only --output json routers
 bacnet --read-only file get 1001 file:1 config.bin
 ```
 
-For alarm and event notifications, and for who receives them, see [references/events.md](references/events.md).
+For group writes, text messages, vendor services, device identities, BBMD tables, audit logs and access tokens, see
+[references/services.md](references/services.md). For alarm and event notifications, and for who receives them, see [references/events.md](references/events.md).
 
 The other skills of this command:
 
 - `bacnet-survey`: survey and audit a site, and write a report.
 - `bacnet-commissioning`: write and run a checkout plan.
 - `bacnet-ede`: export, check and compare EDE sets.
-- `bacnet-report-anomaly`: collect a probe report or an anomaly report for an issue.
+- `bacnet-report-anomaly`: collect an anomaly report for an issue, or a probe report for an e-mail.
 - `bacnet-troubleshoot`: find why a device does not answer.
-- `bacnet-serve`: publish values of scripts as BACnet objects.
+- `bacnet-serve`: publish values of scripts as BACnet objects, send alarms, run schedules, keep trend logs, and send the time.
 
 `bacnet audit log` lists the changes that the command sent. `bacnet undo` makes the plan that writes back the
 values before the changes of the last session; it is a change, so it needs approval too.
@@ -129,8 +139,9 @@ Do these steps only when the human asks for the change.
 5. The value stays at that priority until it is relinquished. To give the control back, make the plan with
    `bacnet --dry-run relinquish 1001 ao:1 --priority 8`, ask for approval, then send it with `--yes`.
 
-A property that is not commandable has no priority array: the device ignores the priority, and the command
-says so in a note.
+A `present-value` that is not commandable has no priority array. Write it without `--priority`: the command then does
+not send the default priority of the site. With `--priority`, the device ignores the priority or refuses the write
+(`write-access-denied`), and a note says so. Such a write cannot be relinquished: write the old value back.
 
 ## Exit codes
 
@@ -158,7 +169,8 @@ bacnet sim --ede ede --prefix plant --device 1001
 - `ede export` reads the objects of devices and writes their EDE files: the point list in CSV.
 - `ede check` checks a set of EDE files, and gives the warnings and the issues.
 - `sim` simulates the devices of an EDE set. It refuses each write unless `--allow-write` names the computers
-  that can write. Stop it with Ctrl+C, or give `--duration`.
+  that can write. With `--from SNAPSHOT`, it also has the alarms of the devices, sent to nobody unless `--notify` names a
+  recipient. Never use `--keep-recipients` on a network that reaches the real supervisors. Stop it with Ctrl+C, or give `--duration`.
 
 ## References
 
@@ -166,4 +178,5 @@ bacnet sim --ede ede --prefix plant --device 1001
 - [references/objects.md](references/objects.md): object types and their properties.
 - [references/priorities.md](references/priorities.md): the priority array and the use of each priority.
 - [references/status.md](references/status.md): status flags, reliability and event states.
+- [references/services.md](references/services.md): the less common services.
 - [references/units.md](references/units.md): common engineering units.

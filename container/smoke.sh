@@ -95,7 +95,7 @@ expect_label title bacnet-cli
 expect_label vendor Monindo
 expect_label licenses AGPL-3.0-only
 expect_label source https://github.com/monindo/bacnet-cli
-expect_label base.name docker.io/library/eclipse-temurin:21-jre-noble
+expect_label base.name docker.io/library/eclipse-temurin:21-jre-jammy
 for l in description version revision created; do
     [ -n "$(label "$l")" ] || fail "the label $l is missing"
 done

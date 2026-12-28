@@ -24,6 +24,9 @@ the highest priority. The device uses the value of the highest slot that has a v
   relinquished. A value written at a lower priority has no effect while a higher slot has a value.
 - The value stays after your task ends. Relinquish what you wrote when the human approves:
   `bacnet --dry-run relinquish 1001 ao:1 --priority 8`, then the same command with `--yes`.
+- An object without a priority array (`bacnet priority` finds none) has no slots. Write it without `--priority`: some
+  devices refuse a priority there with `write-access-denied`. The new value replaces the old one, and `relinquish` does
+  not bring it back. Note the value before, and write it back when the human asks.
 - A binary output can keep its value for a minimum on or off time. The device holds it at priority 6.
 
 ## Commands

@@ -6,6 +6,55 @@ page on GitHub, with how to get the files and how to verify them.
 The CLI has the version number of the BACnet libraries that it is released with. Until version 1.0, the commands,
 their options and their outputs can change between versions.
 
+## 0.2.1 - 2026-12-28
+
+- `ui` has a new page, with help in context. You can find, read, watch and write, handle alarms, commission, compare,
+  back up and simulate in the browser.
+- `ui` sends a change only after your confirmation. For a change that is hard to take back, you also type its target.
+- `ui --serve-config` names the `serve` configurations that the page can check and run. The page runs no other one.
+- Breaking: `probe` makes 27 checks, and always writes its report to a file. The report has the new schema
+  `bacnet-probe/2`.
+- Breaking, security: the `probe` report now always holds the address, the object names and the values of the device.
+  `--include-values` is gone. Send the report by e-mail to dev@monindo.com, not in a public issue.
+- `probe` now makes short COV subscriptions, then cancels them. `--no-cov` leaves them out.
+- New `probe-write`, for a test bench only: it writes to the objects that you name, checks the effect, then restores the
+  state. The outputs move.
+- `serve` sends alarm notifications, with Notification Class, Event Enrollment, Alert Enrollment, Event Log and
+  Notification Forwarder objects.
+- `serve` runs schedules and calendars, records Trend Log Multiple objects and logs of changes, and can send the time to
+  other devices.
+- `serve` publishes files, and can let clients create objects and control the device.
+- Security: `serve` refuses all these changes to clients by default. Your configuration names who can make them.
+- `sim --from` keeps the alarms, schedules, calendars and logs of a snapshot. It leaves the recipients out by default, so
+  a test calls no operator.
+- Security: over BACnet/SC, `sim --allow-write secure-connect` permits writes from every node of the hub. The default
+  stays: every write is refused.
+- New `event-log` reads the event notifications that a device recorded. `trend` also reads a Trend Log Multiple.
+- `recipients` also works on a Notification Forwarder, with the new `subscribe` and `unsubscribe`. `recipients add` can
+  limit the days and the hours.
+- New commands for less common services: `write-group`, `text-message`, `private-transfer`, `life-safety`, `who-am-i`,
+  `you-are`, `audit-query`, `audit-notify` and `auth-token`.
+- New `bbmd add`, `bbmd remove`, `bbmd set` and `bbmd unregister` change the tables of a BBMD.
+- New options: `listen --messages`, `time-sync --everyone`, and `--instance` for `dcc` and `reinit`.
+- `write` no longer sends the default priority of the site for a property without a priority array. Some devices refuse a
+  priority there.
+- `file put` now makes the file of the device shorter first, when the new content is shorter.
+- `restore` waits for a device that takes long to restart. If the device does not become ready, the exit code is 6.
+- `backup` and `restore` also end the procedure when the first request got no answer. A `backup` whose end is not in the
+  audit trail has exit code 1.
+- `mcp` has five new tools that only read: `event_log`, `enrollments`, `recipients`, `listen` and `audit_query`.
+- Security: an `mcp.writable` entry without `priorities` lets an agent write an object without a priority array. The
+  command first checks that the object has none.
+- Security: the container image now uses Ubuntu 22.04 as its base, which CVE-2026-150246 does not affect.
+- With the libraries 0.2.1, the command waits longer for the segments of a slow device: 12 seconds by default, before 3
+  seconds.
+- Security: with the libraries 0.2.1, `serve` and `sim` ignore a confirmed request that arrives in a broadcast. A
+  Segment-ACK that acknowledges nothing new no longer makes them send segments again.
+- New guides tell how to check the command with your device, send alarms, run schedules, let clients manage a `serve`
+  device, and use the less common services.
+- The README tells how to install the command on Windows, with Java and the jar.
+- The agent skills cover the new commands: run `bacnet skills update` in each project that has them.
+
 ## 0.2.0 - 2026-12-24
 
 - New `listen`: it shows each alarm and event notification that devices send to this computer.

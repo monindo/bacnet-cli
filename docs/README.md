@@ -21,13 +21,18 @@ reference for exact names and defaults, and the explanation to understand the de
 | [Run serve as a service](how-to/run-serve-as-a-service.md) | Run `serve` with systemd or in a container, reload it, collect its metrics |
 | [Audit a site before handover](how-to/audit-a-site-before-handover.md) | Survey a site, find overrides, faults and alarms, keep a snapshot and compare with it |
 | [Run a checkout plan](how-to/run-a-checkout-plan.md) | Command and check a list of points, get HTML and JUnit reports, give the control back |
-| [Clone a site into a simulator](how-to/clone-a-site-into-a-simulator.md) | Simulate the devices of a snapshot, replay a trend, compare two snapshots |
+| [Clone a site into a simulator](how-to/clone-a-site-into-a-simulator.md) | Simulate the devices of a snapshot with their alarms, replay a trend, compare two snapshots |
 | [Back up and restore a device](how-to/back-up-and-restore-a-device.md) | Read the configuration files of a device and write them back |
 | [Connect an AI agent with MCP](how-to/connect-an-ai-agent-with-mcp.md) | Give the tools to Claude Code or another agent with MCP; let it write the objects that you list |
-| [Explore devices in a browser](how-to/explore-devices-in-a-browser.md) | Open the web explorer, read objects, priority arrays and trend logs, write with a confirmation, reach it through SSH |
+| [Work with devices in a browser](how-to/explore-devices-in-a-browser.md) | Open the page, read, write and acknowledge with a confirmation, change a schedule, give and save files, run `serve`, reach the page through SSH |
 | [Set up a test network: a BBMD and a BACnet/SC hub](how-to/set-up-a-test-network.md) | Run a BBMD and a BACnet/SC hub on a lab network, with test certificates |
-| [Receive alarm notifications](how-to/receive-alarm-notifications.md) | Add your computer to a Notification Class, listen for alarms, acknowledge, remove it |
-| [Report a protocol anomaly](how-to/report-a-protocol-anomaly.md) | Collect an anomaly report and a probe report, and file an issue |
+| [Receive alarm notifications](how-to/receive-alarm-notifications.md) | Add your computer to a Notification Class or subscribe to a forwarder, listen for alarms, acknowledge, read an event log |
+| [Send alarms with serve](how-to/send-alarms-with-serve.md) | Give a `serve` object limits, send its alarms to a supervisor, let it acknowledge |
+| [Run schedules, logs and the time with serve](how-to/run-schedules-logs-and-time-with-serve.md) | Change a setpoint at given times, keep a history, send the time to other devices |
+| [Use the less common services](how-to/use-the-less-common-services.md) | Write to a control group, send a text message, call a vendor service, silence a life safety alarm, give a device its identity, query an audit log, get an access token |
+| [Let clients manage a serve device](how-to/let-clients-manage-a-serve-device.md) | Publish files, let clients create objects, silence and restart a device |
+| [Check the command with your device](how-to/check-the-command-with-your-device.md) | Run `probe` and `probe-write` on a test bench, compare ten values, send the report |
+| [Report a protocol anomaly](how-to/report-a-protocol-anomaly.md) | Collect an anomaly report, file an issue, send a probe report |
 
 ## Reference
 
@@ -35,9 +40,9 @@ reference for exact names and defaults, and the explanation to understand the de
 |---|---|
 | [Command reference](reference/commands.md) | Every command, its options and its output formats, and the exit codes |
 | [Configuration](reference/configuration.md) | Directories, environment variables, site profiles, BACnet/SC settings, points files |
-| [Configuration of serve](reference/serve-configuration.md) | The file of `serve`: devices, objects, sources, writes, `on-write`, trend logs, limits, lines, metrics |
+| [Configuration of serve](reference/serve-configuration.md) | The file of `serve`: devices, objects, sources, writes, `on-write`, files, alarms, trend logs, schedules, calendars, the time, object management, device control, limits, lines, metrics |
 | [Output](reference/output.md) | Output formats, JSON schemas and values, the audit trail |
-| [Snapshot, probe report and backup set](reference/files.md) | The snapshot, the probe report and the backup set |
+| [Snapshot, reports of the checks and backup set](reference/files.md) | The snapshot, the reports of `probe` and `probe-write`, and the backup set |
 | [Checkout plan](reference/checkout-plan.md) | The file of `checkout`: points, commands, expectations, reports |
 | [MCP server](reference/mcp.md) | The MCP server: protocol, tools, results, errors, security |
 | [Skills](reference/skills.md) | The agent skills, their directories and the manifest |

@@ -112,7 +112,7 @@ As an alternative, build it from the self-contained jar of a release:
 # The bacnet command in a container, to run `bacnet serve` as a service. Put bacnet.jar (the self-contained jar
 # of a release) next to this file, then: docker build -t bacnet-serve .
 # The digest is the one of the multi-platform index.
-FROM eclipse-temurin:21-jre-noble@sha256:24993b031606539deb2743c4623a63285995177fcabbf8f99378a241dddab5f7
+FROM eclipse-temurin:21-jre-jammy@sha256:c49679030e6d840bd2ec87f6f0fe4bef44f788db4b80128c2b09f71563aa1a7f
 RUN printf '#!/bin/sh\nexec java -jar /opt/bacnet/bacnet.jar "$@"\n' > /usr/local/bin/bacnet \
     && chmod 0755 /usr/local/bin/bacnet \
     && useradd --system --uid 10001 --user-group --create-home --home-dir /home/bacnet --shell /usr/sbin/nologin bacnet \
@@ -139,7 +139,7 @@ LABEL org.opencontainers.image.title="bacnet-cli" \
       org.opencontainers.image.version="$VERSION" \
       org.opencontainers.image.revision="$REVISION" \
       org.opencontainers.image.created="$CREATED" \
-      org.opencontainers.image.base.name="docker.io/library/eclipse-temurin:21-jre-noble"
+      org.opencontainers.image.base.name="docker.io/library/eclipse-temurin:21-jre-jammy"
 ```
 
 3. Build the image:
@@ -267,7 +267,8 @@ USER 10001:10001
 
 - Reload (SIGHUP, `systemctl reload`, or `--watch-config`): a change of the objects, of a source, of `on-write` or
   of the `writes` rules. The objects that did not change keep their values.
-- Restart: a change of a `device` section, of the gateway, of the network sections, of `state-dir` or of `limits`.
+- Restart: a change of a `device` section, of the gateway, of the network sections, of `state-dir`, of `limits` or of the
+  password of `device-control`.
   `serve` refuses the reload with a `reload: refused:` line and keeps the running configuration.
 - A file with an error is refused: `serve` writes `reload: refused:` with the line and the column, and keeps the
   running configuration.

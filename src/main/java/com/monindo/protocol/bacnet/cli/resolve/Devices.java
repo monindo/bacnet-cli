@@ -27,6 +27,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.TreeSet;
+import java.util.concurrent.locks.Lock;
 
 /**
  * Devices as the user writes them: an instance ({@code 1001}), {@code @Name} (the Object_Name of the Device object),
@@ -104,13 +105,52 @@ public final class Devices {
         String value = alias.orElse(t);
         if (value.matches("[0-9]{1,7}")) {
             rejectRemote(remote, text);
-            return new Target(instance(value, text), text);
+            DeviceIdentifier device = instance(value, text);
+            session.claim(device, Optional.empty(), forChange);
+            return new Target(device, text);
         }
         if (value.startsWith("@")) {
             rejectRemote(remote, text);
-            return new Target(byName(value.substring(1), forChange), text);
+            DeviceIdentifier device = byName(value.substring(1), forChange);
+            session.claim(device, Optional.empty(), forChange);
+            return new Target(device, text);
         }
         return new Target(byAddress(address(value, remote), text), text);
+    }
+
+    /**
+     * Finds a device, also one that answers no question because its communication is disabled: with its address and its
+     * instance, nothing is asked.
+     *
+     * @param text what the user wrote
+     * @param remote the remote network and MAC, only with an address
+     * @param instance the instance of the device at the address, or {@code null} to ask the device
+     * @return the device
+     * @throws CliException as {@link #resolve(String, boolean, Optional)}, and with {@link ExitCode#USAGE} for an
+     *         instance that is out of range or does not go with an address
+     * @throws BACnetException the failure of a request to find the device
+     * @throws InterruptedException if the thread is interrupted
+     */
+    public Target resolveSilent(String text, Optional<Remote> remote, Integer instance) throws BACnetException,
+            InterruptedException {
+        if (instance == null) {
+            return resolve(text, true, remote);
+        }
+        if (instance < 0 || instance >= ObjectIdentifier.WILDCARD_INSTANCE) {
+            throw new CliException(ExitCode.USAGE, "--instance: must be 0 to "
+                    + (ObjectIdentifier.WILDCARD_INSTANCE - 1));
+        }
+        String t = text.strip();
+        String value = context.session().profile().map(SiteProfile::deviceAliases).map(m -> m.get(t)).orElse(t);
+        if (value.matches("[0-9]{1,7}") || value.startsWith("@")) {
+            throw new CliException(ExitCode.USAGE, "--instance goes with the address of the device, not with '"
+                    + Text.escape(text) + "'");
+        }
+        BACnetAddress address = address(value, remote);
+        DeviceIdentifier device = DeviceIdentifier.of(instance);
+        context.session().claim(device, Optional.of(address), true);
+        context.session().client().registerDevice(device, address, address.isRemote() ? REMOTE_APDU : LOCAL_APDU);
+        return new Target(device, text);
     }
 
     private static void rejectRemote(Optional<Remote> remote, String text) {
@@ -212,15 +252,18 @@ public final class Devices {
         BACnetClient client = session.client();
         DeviceIdentifier wildcard = DeviceIdentifier.of(ObjectIdentifier.WILDCARD_INSTANCE);
         int apdu = address.isRemote() ? REMOTE_APDU : LOCAL_APDU;
-        client.registerDevice(wildcard, address, apdu);
         BACnetValue id;
+        Lock lookup = session.lookupLock();
+        lookup.lockInterruptibly();
         try {
+            client.registerDevice(wildcard, address, apdu);
             context.trace("ReadProperty device," + ObjectIdentifier.WILDCARD_INSTANCE + " object-identifier at "
                     + address);
             id = session.await(client.readProperty(wildcard, wildcard.objectIdentifier(),
                     PropertyIdentifier.OBJECT_IDENTIFIER));
         } finally {
             client.forgetDevice(wildcard);
+            lookup.unlock();
         }
         if (!(id instanceof BACnetValue.ObjectId oid) || !oid.value().type().equals(ObjectType.DEVICE)
                 || oid.value().instance() == ObjectIdentifier.WILDCARD_INSTANCE) {
@@ -228,6 +271,7 @@ public final class Devices {
                     + "Device object identifier");
         }
         DeviceIdentifier device = DeviceIdentifier.of(oid.value().instance());
+        session.claim(device, Optional.of(address), false);
         client.registerDevice(device, address, apdu);
         return device;
     }

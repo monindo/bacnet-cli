@@ -9,8 +9,11 @@ import com.monindo.protocol.bacnet.cli.config.Limits;
 import com.monindo.protocol.bacnet.cli.config.NetworkSettings;
 import com.monindo.protocol.bacnet.cli.output.OutputFormat;
 import com.monindo.protocol.bacnet.cli.output.Text;
+import com.monindo.protocol.bacnet.cli.resolve.Recipients;
 import com.monindo.protocol.bacnet.cli.sim.Generator;
 import com.monindo.protocol.bacnet.cli.sim.Replay;
+import com.monindo.protocol.bacnet.cli.sim.Requesters;
+import com.monindo.protocol.bacnet.cli.sim.SimAlarms;
 import com.monindo.protocol.bacnet.cli.sim.SimDevice;
 import com.monindo.protocol.bacnet.cli.sim.SnapshotObjects;
 import com.monindo.protocol.bacnet.cli.snapshot.Snapshot;
@@ -22,6 +25,7 @@ import com.monindo.protocol.bacnet.server.EdeDevice;
 import com.monindo.protocol.bacnet.server.EdeImport;
 import com.monindo.protocol.bacnet.server.EdeImportException;
 import com.monindo.protocol.bacnet.server.EdeImportOptions;
+import com.monindo.protocol.bacnet.type.Recipient;
 import java.net.InetAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -43,6 +47,8 @@ import picocli.CommandLine.Option;
 public final class SimCommand extends BaseCommand {
 
     private static final List<OutputFormat> OUTPUTS = List.of(OutputFormat.TABLE);
+    /** The most recipients of {@code --notify}. */
+    private static final int MAX_NOTIFY = 8;
 
     @Option(names = "--ede", paramLabel = "DIR",
             description = "The directory of the EDE files. Not with --from.")
@@ -53,8 +59,9 @@ public final class SimCommand extends BaseCommand {
     private String prefix;
 
     @Option(names = "--from", paramLabel = "SNAPSHOT",
-            description = "A file written by 'bacnet snapshot': its analog, binary and multi-state objects, with the "
-                    + "properties that the simulation can publish. Not with --ede.")
+            description = "A file written by 'bacnet snapshot': its analog, binary and multi-state objects with "
+                    + "their alarms, its schedules and calendars, and its event objects, with the properties that the simulation can publish. Not "
+                    + "with --ede.")
     private Path from;
 
     @ArgGroup(exclusive = true, multiplicity = "1")
@@ -79,9 +86,34 @@ public final class SimCommand extends BaseCommand {
     private Integer maxObjects;
 
     @Option(names = "--allow-write", paramLabel = "ADDRESS",
-            description = "Permit writes from this IP address; repeat it, at most 32 times. Default: every write is "
-                    + "refused.")
+            description = "Permit writes from this IP address; repeat it, at most 32 times. On a BACnet/SC network, "
+                    + "secure-connect permits every node of the hub. Default: every write is refused.")
     private List<String> allowWrite = new ArrayList<>();
+
+    @Option(names = "--notify", paramLabel = "RECIPIENT",
+            description = "Send the alarms to this recipient: device:INSTANCE, an IPv4 address with an optional port, or "
+                    + "net:NETWORK:MAC; repeat it, at most 8 times. Default: the alarms are sent to nobody.")
+    private List<String> notify = new ArrayList<>();
+
+    @Option(names = "--keep-recipients",
+            description = "With --from: also send the alarms to the recipients of the snapshot. They can be the real "
+                    + "supervisors of the site: do it only on a separate network. A broadcast recipient is left out.")
+    private boolean keepRecipients;
+
+    @Option(names = "--allow-ack", paramLabel = "ADDRESS",
+            description = "Permit the acknowledgement of alarms from this IP address, or secure-connect, as for "
+                    + "--allow-write; repeat it, at most 32 times. Default: refused.")
+    private List<String> allowAck = new ArrayList<>();
+
+    @Option(names = "--allow-recipients", paramLabel = "ADDRESS",
+            description = "Permit changes of the recipients of the alarms from this IP address, or secure-connect, as "
+                    + "for --allow-write; repeat it, at most 32 times. Default: refused, also with --allow-write.")
+    private List<String> allowRecipients = new ArrayList<>();
+
+    @Option(names = "--accept-events",
+            description = "With --from: let the Event Logs and the Notification Forwarders take the event notifications "
+                    + "of other devices. Default: only those of their own device.")
+    private boolean acceptEvents;
 
     @Option(names = "--vendor-id", paramLabel = "N",
             description = "The vendor identifier of the devices, 0 to 65535. Default: 999.")
@@ -193,13 +225,16 @@ public final class SimCommand extends BaseCommand {
         NetworkSettings network = context.session().network();
         Simulation simulation = Simulation.start(devices, settings, context.host().network(), network,
                 context::println);
-        CountDownLatch never = new CountDownLatch(1);
-        Runnable unhook = context.host().onShutdown("bacnet-sim-stop", simulation::close);
+        CountDownLatch stop = new CountDownLatch(1);
+        Runnable unhook = context.host().onShutdown("bacnet-sim-stop", () -> {
+            simulation.close();
+            stop.countDown();
+        });
         context.println("running: stop with Ctrl+C");
         try {
             if (duration == null) {
-                never.await();
-            } else if (!never.await(duration.toMillis(), TimeUnit.MILLISECONDS)) {
+                stop.await();
+            } else if (!stop.await(duration.toMillis(), TimeUnit.MILLISECONDS)) {
                 context.trace("the duration of " + Durations.format(duration) + " is over");
             }
         } finally {
@@ -237,16 +272,25 @@ public final class SimCommand extends BaseCommand {
                 });
             }
         }
-        if (allowWrite.size() > Limits.MAX_ALLOW_WRITE) {
-            throw new CliException(ExitCode.USAGE, "--allow-write: at most " + Limits.MAX_ALLOW_WRITE + " addresses");
+        Requesters allowed = requesters(allowWrite, "--allow-write");
+        if (from == null && (keepRecipients || acceptEvents)) {
+            throw new CliException(ExitCode.USAGE, "--keep-recipients and --accept-events go with --from");
         }
-        List<InetAddress> allowed = new ArrayList<>();
-        for (String a : allowWrite) {
-            InetAddress address = Addresses.literal(a, "--allow-write");
-            if (!allowed.contains(address)) {
-                allowed.add(address);
+        if (notify.size() > MAX_NOTIFY) {
+            throw new CliException(ExitCode.USAGE, "--notify: at most " + MAX_NOTIFY + " recipients");
+        }
+        List<Recipient> recipients = new ArrayList<>();
+        for (String n : notify) {
+            Recipient r = Recipients.parse(n).orElseThrow(() -> new CliException(ExitCode.USAGE, "--notify: give "
+                    + Recipients.FORMS));
+            if (Recipients.isBroadcast(r)) {
+                throw new CliException(ExitCode.USAGE, "--notify: " + Text.escape(n) + " is a broadcast or a multicast "
+                        + "address");
             }
+            recipients.add(r);
         }
+        SimAlarms alarms = new SimAlarms(recipients, keepRecipients, requesters(allowAck, "--allow-ack"),
+                requesters(allowRecipients, "--allow-recipients"), acceptEvents);
         int vendor = vendorId == null ? 999 : vendorId;
         if (vendor < 0 || vendor > 65_535) {
             throw new CliException(ExitCode.USAGE, "--vendor-id: must be 0 to 65535");
@@ -274,7 +318,35 @@ public final class SimCommand extends BaseCommand {
         }
         return new SimSettings(instance, Optional.ofNullable(name), gateway, allowed, vendor,
                 kind, p, seed == null ? 1 : seed, Optional.ofNullable(stateDir),
-                context.options().anomalyReports(), replay);
+                context.options().anomalyReports(), alarms, replay);
+    }
+
+    /** The requesters of an option: IP addresses, or the word for the nodes of the BACnet/SC hub. */
+    private Requesters requesters(List<String> texts, String option) {
+        if (texts.size() > Limits.MAX_ALLOW_WRITE) {
+            throw new CliException(ExitCode.USAGE, option + ": at most " + Limits.MAX_ALLOW_WRITE + " addresses");
+        }
+        List<InetAddress> out = new ArrayList<>();
+        boolean hub = false;
+        for (String a : texts) {
+            if (Requesters.HUB.equals(a.strip())) {
+                hub = true;
+                continue;
+            }
+            InetAddress address = Addresses.literal(a, option);
+            if (!out.contains(address)) {
+                out.add(address);
+            }
+        }
+        boolean secure = context.session().network().secureConnect().isPresent();
+        if (hub && !secure) {
+            throw new CliException(ExitCode.USAGE, option + ": " + Requesters.HUB + " needs a BACnet/SC network");
+        }
+        if (secure && !out.isEmpty()) {
+            throw new CliException(ExitCode.USAGE, option + ": a node of a BACnet/SC hub has no IP address: give "
+                    + Requesters.HUB + ", which permits every node of the hub");
+        }
+        return new Requesters(out, hub);
     }
 
     private static void network(String option, int n) {
@@ -295,7 +367,7 @@ public final class SimCommand extends BaseCommand {
             Snapshot.Device d = snapshot.devices().stream().filter(x -> x.instance() == settings.instance())
                     .findFirst().orElseThrow(() -> new CliException(ExitCode.USAGE, "the snapshot has no device "
                             + settings.instance()));
-            out.add(SnapshotObjects.device(d));
+            out.add(SnapshotObjects.device(d, settings.alarms()));
             if (settings.name().isEmpty() && out.get(0).name().isEmpty()) {
                 throw new CliException(ExitCode.USAGE, "device " + settings.instance() + " has no name in the "
                         + "snapshot: give --name");
@@ -305,7 +377,7 @@ public final class SimCommand extends BaseCommand {
                 throw new CliException(ExitCode.USAGE, "--gateway: device " + settings.instance() + " is in the "
                         + "snapshot");
             }
-            snapshot.devices().forEach(d -> out.add(SnapshotObjects.device(d)));
+            snapshot.devices().forEach(d -> out.add(SnapshotObjects.device(d, settings.alarms())));
         }
         if (out.isEmpty()) {
             throw new CliException(ExitCode.USAGE, "the snapshot has no device");

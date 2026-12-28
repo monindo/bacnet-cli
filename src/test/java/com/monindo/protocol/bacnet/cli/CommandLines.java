@@ -99,6 +99,9 @@ public final class CommandLines {
         boolean positional = false;
         for (int i = 1; i < words.size(); i++) {
             String w = words.get(i);
+            if (w.equals("--")) {
+                return; // the end of the options: only parameters follow
+            }
             if (w.startsWith("--")) {
                 String name = w.contains("=") ? w.substring(0, w.indexOf('=')) : w;
                 Map<?, ?> o = options(command, false).getOrDefault(name, global.get(name));

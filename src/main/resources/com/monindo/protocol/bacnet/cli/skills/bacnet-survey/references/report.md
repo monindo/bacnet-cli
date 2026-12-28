@@ -30,4 +30,5 @@ Write the report in this order. Keep it short. Give numbers, not adjectives.
 | fault | `status-flags` has fault, or `reliability` is not `no-fault-detected`. | Check the sensor, the wiring or the configuration. |
 | no destination | A Notification Class has an empty `recipient-list`: its alarms reach nobody. | Ask who must receive them. |
 | broadcast destination | A destination is a broadcast address: each alarm goes to every host of the subnet. | Give the address of the alarm server. |
+| forwarder with no destination | The class sends to a device whose `notification-forwarder` has empty lists: the alarms stop there. | Ask who must receive them. |
 | unknown destination | Nobody knows the recipient. | Ask the owner of the site. Never remove it without approval. |

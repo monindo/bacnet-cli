@@ -5,6 +5,9 @@ import com.monindo.protocol.bacnet.cli.command.AlarmsCommand;
 import com.monindo.protocol.bacnet.cli.command.AuditCommand;
 import com.monindo.protocol.bacnet.cli.command.AuditHealthCommand;
 import com.monindo.protocol.bacnet.cli.command.AuditOverridesCommand;
+import com.monindo.protocol.bacnet.cli.command.AuditNotifyCommand;
+import com.monindo.protocol.bacnet.cli.command.AuditQueryCommand;
+import com.monindo.protocol.bacnet.cli.command.AuthTokenCommand;
 import com.monindo.protocol.bacnet.cli.command.BackupCommand;
 import com.monindo.protocol.bacnet.cli.command.BbmdCommand;
 import com.monindo.protocol.bacnet.cli.command.CheckoutCommand;
@@ -23,13 +26,17 @@ import com.monindo.protocol.bacnet.cli.command.EdeDiffCommand;
 import com.monindo.protocol.bacnet.cli.command.EdeExportCommand;
 import com.monindo.protocol.bacnet.cli.command.EnrollmentsCommand;
 import com.monindo.protocol.bacnet.cli.command.EpicsCommand;
+import com.monindo.protocol.bacnet.cli.command.EventLogCommand;
 import com.monindo.protocol.bacnet.cli.command.FileCommand;
+import com.monindo.protocol.bacnet.cli.command.LifeSafetyCommand;
 import com.monindo.protocol.bacnet.cli.command.ListenCommand;
 import com.monindo.protocol.bacnet.cli.command.McpCommand;
 import com.monindo.protocol.bacnet.cli.command.ObjectsCommand;
 import com.monindo.protocol.bacnet.cli.command.PingCommand;
 import com.monindo.protocol.bacnet.cli.command.PriorityCommand;
+import com.monindo.protocol.bacnet.cli.command.PrivateTransferCommand;
 import com.monindo.protocol.bacnet.cli.command.ProbeCommand;
+import com.monindo.protocol.bacnet.cli.command.ProbeWriteCommand;
 import com.monindo.protocol.bacnet.cli.command.PropsCommand;
 import com.monindo.protocol.bacnet.cli.command.ReadCommand;
 import com.monindo.protocol.bacnet.cli.command.RecipientsCommand;
@@ -45,14 +52,18 @@ import com.monindo.protocol.bacnet.cli.command.SiteCommand;
 import com.monindo.protocol.bacnet.cli.command.SkillsCommand;
 import com.monindo.protocol.bacnet.cli.command.SnapshotCommand;
 import com.monindo.protocol.bacnet.cli.command.SurveyCommand;
+import com.monindo.protocol.bacnet.cli.command.TextMessageCommand;
 import com.monindo.protocol.bacnet.cli.command.TimeSyncCommand;
 import com.monindo.protocol.bacnet.cli.command.TrendCommand;
 import com.monindo.protocol.bacnet.cli.command.UiCommand;
 import com.monindo.protocol.bacnet.cli.command.UndoCommand;
 import com.monindo.protocol.bacnet.cli.command.VersionCommand;
 import com.monindo.protocol.bacnet.cli.command.WatchCommand;
+import com.monindo.protocol.bacnet.cli.command.WhoAmICommand;
 import com.monindo.protocol.bacnet.cli.command.WhoHasCommand;
 import com.monindo.protocol.bacnet.cli.command.WriteCommand;
+import com.monindo.protocol.bacnet.cli.command.WriteGroupCommand;
+import com.monindo.protocol.bacnet.cli.command.YouAreCommand;
 import java.io.OutputStreamWriter;
 import java.io.PrintStream;
 import java.io.PrintWriter;
@@ -130,22 +141,38 @@ public final class Main {
         cl.addSubcommand(new PriorityCommand(context));
         cl.addSubcommand(new WriteCommand(context));
         cl.addSubcommand(new RelinquishCommand(context));
+        cl.addSubcommand(new WriteGroupCommand(context));
         cl.addSubcommand(new WatchCommand(context));
         cl.addSubcommand(new RoutersCommand(context));
         cl.addSubcommand(new CommandLine(new BbmdCommand(context))
                 .addSubcommand(new BbmdCommand.Show(context))
+                .addSubcommand(new BbmdCommand.Add(context))
+                .addSubcommand(new BbmdCommand.Remove(context))
+                .addSubcommand(new BbmdCommand.SetTable(context))
+                .addSubcommand(new BbmdCommand.Unregister(context))
                 .addSubcommand(new BbmdCommand.Run(context)));
         cl.addSubcommand(new CommandLine(new ScCommand(context))
                 .addSubcommand(new ScCommand.Hub(context))
                 .addSubcommand(new ScCommand.Cert(context)));
         cl.addSubcommand(new TrendCommand(context));
+        cl.addSubcommand(new EventLogCommand(context));
         cl.addSubcommand(new AlarmsCommand(context));
         cl.addSubcommand(new AckCommand(context));
         cl.addSubcommand(new ListenCommand(context));
+        cl.addSubcommand(new LifeSafetyCommand(context));
+        cl.addSubcommand(new TextMessageCommand(context));
+        cl.addSubcommand(new PrivateTransferCommand(context));
+        cl.addSubcommand(new WhoAmICommand(context));
+        cl.addSubcommand(new YouAreCommand(context));
+        cl.addSubcommand(new AuditQueryCommand(context));
+        cl.addSubcommand(new AuditNotifyCommand(context));
+        cl.addSubcommand(new AuthTokenCommand(context));
         cl.addSubcommand(new CommandLine(new RecipientsCommand(context))
                 .addSubcommand(new RecipientsCommand.Show(context))
                 .addSubcommand(new RecipientsCommand.Add(context))
-                .addSubcommand(new RecipientsCommand.Remove(context)));
+                .addSubcommand(new RecipientsCommand.Remove(context))
+                .addSubcommand(new RecipientsCommand.Subscribe(context))
+                .addSubcommand(new RecipientsCommand.Unsubscribe(context)));
         cl.addSubcommand(new EnrollmentsCommand(context));
         cl.addSubcommand(new CommandLine(new ScheduleCommand(context))
                 .addSubcommand(new ScheduleCommand.Show(context))
@@ -168,6 +195,7 @@ public final class Main {
         cl.addSubcommand(new EpicsCommand(context));
         cl.addSubcommand(new CheckoutCommand(context));
         cl.addSubcommand(new ProbeCommand(context));
+        cl.addSubcommand(new ProbeWriteCommand(context));
         cl.addSubcommand(new BackupCommand(context));
         cl.addSubcommand(new RestoreCommand(context));
         cl.addSubcommand(new UndoCommand(context));

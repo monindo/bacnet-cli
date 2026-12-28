@@ -173,6 +173,7 @@ public final class SurveyCommand extends BaseCommand {
         Map<String, Integer> vendors = new TreeMap<>();
         Map<Integer, AuditHealthCommand.Measure> measures = new TreeMap<>();
         for (DiscoveredDevice d : found) {
+            context.host().progress().step("device", devices.size(), found.size());
             Map<String, Object> dm = device(d, vendors);
             if (deep) {
                 deep(d, dm, measures, findings);

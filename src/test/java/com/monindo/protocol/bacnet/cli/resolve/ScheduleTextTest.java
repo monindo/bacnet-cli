@@ -1,4 +1,4 @@
-package com.monindo.protocol.bacnet.cli.command;
+package com.monindo.protocol.bacnet.cli.resolve;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;

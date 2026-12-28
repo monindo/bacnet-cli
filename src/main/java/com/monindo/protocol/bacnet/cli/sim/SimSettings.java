@@ -1,6 +1,5 @@
 package com.monindo.protocol.bacnet.cli.sim;
 
-import java.net.InetAddress;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -14,18 +13,19 @@ import java.util.OptionalInt;
  * @param instance the device of the set, or the gateway device
  * @param name the device name, instead of the name of its Device row (one device only)
  * @param gateway with every device of the set behind a gateway: the gateway name, its network and the virtual network
- * @param allowWrite the requesters whose writes are permitted; empty: every write is refused
+ * @param allowWrite the requesters whose writes are permitted; nobody: every write is refused
  * @param vendorId the vendor identifier of the devices, 0 to 65535
  * @param generator how the analog inputs change, if they change
  * @param period the period of the generator
  * @param seed the start of the random sequence of the walk
  * @param stateDir where accepted writes are kept across restarts
  * @param anomalyReports whether the nodes write anomaly reports
+ * @param alarms who has to do with the alarms
  * @param replay the values of the replay generator, empty for the other generators
  */
-public record SimSettings(int instance, Optional<String> name, Optional<Gateway> gateway, List<InetAddress> allowWrite,
+public record SimSettings(int instance, Optional<String> name, Optional<Gateway> gateway, Requesters allowWrite,
         int vendorId, Optional<Generator> generator, Duration period, long seed, Optional<Path> stateDir,
-        boolean anomalyReports, List<Double> replay) {
+        boolean anomalyReports, SimAlarms alarms, List<Double> replay) {
 
     /** The Vendor_Name of each device. */
     public static final String VENDOR_NAME = "Simulator";
@@ -48,10 +48,11 @@ public record SimSettings(int instance, Optional<String> name, Optional<Gateway>
     public SimSettings {
         Objects.requireNonNull(name, "name");
         Objects.requireNonNull(gateway, "gateway");
-        allowWrite = List.copyOf(allowWrite);
+        Objects.requireNonNull(allowWrite, "allowWrite");
         Objects.requireNonNull(generator, "generator");
         Objects.requireNonNull(period, "period");
         Objects.requireNonNull(stateDir, "stateDir");
+        Objects.requireNonNull(alarms, "alarms");
         replay = List.copyOf(replay);
     }
 

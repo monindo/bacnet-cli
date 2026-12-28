@@ -35,7 +35,7 @@ class SiteToolsMoreTest {
 
     @Test
     void aProbeOfADeviceWithEventsAndTrendLogsChecksThem() throws Exception {
-        try (TestSite site = new TestSite(dir.resolve("site"))) {
+        try (TestSite site = new TestSite(dir.resolve("site")).directory(dir)) {
             site.addDevice(6002, (byte) 2, "Air handler", b -> b
                     .alarmAcknowledgementPolicy(AlarmAcknowledgementPolicy.allowAll()),
                     LocalObject.trendLog(1, "Supply log").bufferSize(50).build(),

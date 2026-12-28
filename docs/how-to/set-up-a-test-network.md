@@ -45,6 +45,17 @@ To join BBMDs of other subnets, give each one with `--peer`, and give each of th
 bacnet --bind 192.0.2.10 bbmd run --peer 198.51.100.10 --peer 203.0.113.10
 ```
 
+To join it to a BBMD of a device that lets the network change its table, write the entries from your computer. The
+command reads the table, shows it before and after, and asks for a confirmation:
+
+```
+bacnet --bind 192.0.2.50 bbmd add 198.51.100.10 192.0.2.10
+bacnet --bind 192.0.2.50 bbmd remove 198.51.100.10 192.0.2.10
+```
+
+`bbmd set` replaces the whole table, and `bbmd unregister` deletes a foreign device. Many devices refuse these requests:
+use the tool of the vendor for them.
+
 To register only the devices of one network, add `--allow-foreign 192.0.2.0/24`. Nobody can change the tables of
 this BBMD from the network.
 

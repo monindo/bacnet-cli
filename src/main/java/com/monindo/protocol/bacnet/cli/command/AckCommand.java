@@ -91,6 +91,16 @@ public final class AckCommand extends BaseCommand {
         return SCHEMA;
     }
 
+    /** The event state to acknowledge for a transition: 0 to-offnormal, 1 to-fault, 2 to-normal. */
+    static EventState state(EventSummary summary, int index) {
+        return switch (index) {
+            case 1 -> EventState.FAULT;
+            case 2 -> EventState.NORMAL;
+            default -> summary.eventState().equals(EventState.NORMAL) || summary.eventState().equals(EventState.FAULT)
+                    ? EventState.OFFNORMAL : summary.eventState();
+        };
+    }
+
     @Override
     public Integer call() throws BACnetException, InterruptedException {
         SafetyGate gate = new SafetyGate(context, "ack");
@@ -127,12 +137,7 @@ public final class AckCommand extends BaseCommand {
             return ExitCode.SUCCESS.code();
         }
         TimeStamp stamp = summary.eventTimeStamps().get(index);
-        EventState acked = given.orElseGet(() -> switch (index) {
-            case 1 -> EventState.FAULT;
-            case 2 -> EventState.NORMAL;
-            default -> summary.eventState().equals(EventState.NORMAL) || summary.eventState().equals(EventState.FAULT)
-                    ? EventState.OFFNORMAL : summary.eventState();
-        });
+        EventState acked = given.orElseGet(() -> state(summary, index));
         LocalDateTime now = LocalDateTime.ofInstant(context.host().clock().instant(), ZoneId.systemDefault());
         TimeStamp ackTime = new TimeStamp.OfDateTime(Times.date(now), Times.time(now));
         Map<String, Object> fields = new LinkedHashMap<>();

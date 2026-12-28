@@ -26,6 +26,10 @@
           "result": "written"
         },
         {
+          "path": "bacnet-cli/references/services.md",
+          "result": "written"
+        },
+        {
           "path": "bacnet-cli/references/status.md",
           "result": "written"
         },

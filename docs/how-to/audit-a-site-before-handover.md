@@ -73,4 +73,4 @@ JSON, `equal` is `true` when nothing changed.
 ## Related
 
 - [Output](../reference/output.md): the JSON of each command.
-- [Snapshot, probe report and backup set](../reference/files.md): the snapshot file.
+- [Snapshot, reports of the checks and backup set](../reference/files.md): the snapshot file.

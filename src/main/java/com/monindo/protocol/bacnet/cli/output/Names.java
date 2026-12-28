@@ -33,7 +33,9 @@ public final class Names {
         /** BACnetServicesSupported: the bit of each service in Protocol_Services_Supported. */
         SERVICES("service"),
         /** BACnetBackupState. */
-        BACKUP_STATE("backup-state");
+        BACKUP_STATE("backup-state"),
+        /** BACnetLifeSafetyOperation. */
+        LIFE_SAFETY_OPERATION("life-safety-operation");
 
         private final String prefix;
 

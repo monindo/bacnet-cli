@@ -17,6 +17,7 @@ import com.monindo.protocol.bacnet.cli.output.OutputFormat;
 import com.monindo.protocol.bacnet.cli.output.Table;
 import com.monindo.protocol.bacnet.cli.output.Times;
 import com.monindo.protocol.bacnet.cli.safety.Action;
+import com.monindo.protocol.bacnet.cli.safety.Announcement;
 import com.monindo.protocol.bacnet.cli.safety.SafetyGate;
 import java.time.Duration;
 import java.time.Instant;
@@ -67,6 +68,10 @@ public final class TimeSyncCommand extends BaseCommand {
             + "device.")
     private boolean local;
 
+    @Option(names = "--everyone", description = "Send one request to every device of the local network, with --utc "
+            + "or --local, in place of one to each device. No device is read before or after it.")
+    private boolean everyone;
+
     /**
      * Makes the command.
      *
@@ -114,12 +119,17 @@ public final class TimeSyncCommand extends BaseCommand {
         if (check && (utc || local)) {
             throw new CliException(ExitCode.USAGE, "--check sends nothing: --utc and --local do not go with it");
         }
+        if (everyone) {
+            return broadcast(gate, format);
+        }
         List<DeviceIdentifier> targets = Targets.of(context, devices, all, wait, "time-sync");
         Map<DeviceIdentifier, Map<String, Object>> rows = new LinkedHashMap<>();
         Map<DeviceIdentifier, Drift> before = new LinkedHashMap<>();
         ExitCode first = null;
         int succeeded = 0;
+        int step = 0;
         for (DeviceIdentifier dev : targets) {
+            context.host().progress().step("device", step++, targets.size());
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("device", dev.instance());
             rows.put(dev, m);
@@ -212,6 +222,39 @@ public final class TimeSyncCommand extends BaseCommand {
             context.print(t.render());
         }
         return Failure.exit(succeeded, first);
+    }
+
+    private int broadcast(SafetyGate gate, OutputFormat format) throws BACnetException, InterruptedException {
+        if (!devices.isEmpty() || all || check || utc == local) {
+            throw new CliException(ExitCode.USAGE, "--everyone goes with --utc or --local, and with no DEVICE, no "
+                    + "--all and no --check");
+        }
+        String service = utc ? "utc-time-synchronization" : "time-synchronization";
+        Announcement a = new Announcement(Announcement.EVERY_DEVICE, Optional.empty(), service, Map.of(),
+                (utc ? "UTC time synchronization" : "time synchronization, with the local time of this computer,")
+                        + " to every device of the local network");
+        Session session = context.session();
+        SafetyGate.Result result = gate.apply(List.of(a), x -> {
+            Instant now = context.host().clock().instant();
+            session.await(utc ? session.client().broadcastUtcTimeSynchronization(now) : session.client()
+                    .broadcastTimeSynchronization(LocalDateTime.ofInstant(now, ZoneId.systemDefault())));
+        });
+        boolean sent = result == SafetyGate.Result.SENT;
+        if (format == OutputFormat.JSON) {
+            Map<String, Object> doc = new LinkedHashMap<>();
+            doc.put("schema", SCHEMA);
+            doc.put("check", false);
+            doc.put("dryRun", !sent);
+            doc.put("broadcast", service);
+            doc.put("devices", List.of());
+            context.println(Json.write(doc, true));
+        } else {
+            context.println((sent ? "sent: " : "dry run, not sent: ") + SafetyGate.describe(a));
+        }
+        if (sent) {
+            context.note("note: no device answers this service; 'bacnet time-sync --all --check' shows the result");
+        }
+        return ExitCode.SUCCESS.code();
     }
 
     private static void put(Map<String, Object> m, Drift d) {

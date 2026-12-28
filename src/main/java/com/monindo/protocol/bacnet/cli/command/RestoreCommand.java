@@ -147,6 +147,55 @@ public final class RestoreCommand extends BaseCommand {
         return Map.entry(d.intValue(), items);
     }
 
+    /** The write of each file, for the plan and the audit trail. */
+    static List<Action> writes(Context context, DeviceIdentifier dev, List<Item> items) {
+        List<Action> writes = new ArrayList<>();
+        for (Item i : items) {
+            Map<String, Object> fields = new LinkedHashMap<>();
+            fields.put("size", i.content().size());
+            fields.put("access", i.content().record() ? "record" : "stream");
+            fields.put("sha256", i.sha256());
+            writes.add(new Action(dev, Changes.address(context, dev), "atomic-write-file", Optional.of(i.object()),
+                    fields, "write " + Values.object(i.object()) + " (" + i.content().size()
+                            + (i.content().record() ? " records)" : " octets)")));
+        }
+        return writes;
+    }
+
+    /**
+     * The body of the procedure: start-restore, each file, end-restore.
+     *
+     * @param start the request that starts it, for the audit trail
+     * @param end the request that ends it, for the audit trail
+     * @param prepare the Restore_Preparation_Time of the device, in seconds
+     * @param notes gets what the device did in another way
+     */
+    static void send(Context context, SafetyGate gate, Backups.Procedure proc, DeviceIdentifier dev,
+            Action start, Action end, List<Item> items, long prepare, List<String> notes)
+            throws BACnetException, InterruptedException {
+        proc.begin(start);
+        proc.waitState(Backups.PERFORMING_RESTORE, Backups.RESTORE_FAILURE, prepare);
+        List<ObjectIdentifier> listed = Backups.configurationFiles(context, dev);
+        for (Item i : items) {
+            if (!listed.contains(i.object())) {
+                throw new CliException(ExitCode.DEVICE_ERROR, Values.object(i.object()) + " is not in the "
+                        + "Configuration_Files of device " + dev.instance());
+            }
+        }
+        List<Action> writes = writes(context, dev, items);
+        for (int k = 0; k < writes.size(); k++) {
+            Item i = items.get(k);
+            context.host().progress().step("file", k, writes.size());
+            gate.send(writes.get(k), a -> {
+                String note = FileTransfer.write(context, dev, i.object(), i.content(), proc::check);
+                if (note != null) {
+                    notes.add(Values.object(i.object()) + ": " + note);
+                }
+            });
+        }
+        proc.end(end);
+    }
+
     @Override
     public Integer call() throws BACnetException, InterruptedException {
         SafetyGate gate = new SafetyGate(context, "restore");
@@ -163,16 +212,7 @@ public final class RestoreCommand extends BaseCommand {
         Action start = ReinitCommand.request(context, dev, ReinitializedState.START_RESTORE, ref);
         Action end = ReinitCommand.request(context, dev, ReinitializedState.END_RESTORE, ref);
         Action abort = ReinitCommand.request(context, dev, ReinitializedState.ABORT_RESTORE, ref);
-        List<Action> writes = new ArrayList<>();
-        for (Item i : set.getValue()) {
-            Map<String, Object> fields = new LinkedHashMap<>();
-            fields.put("size", i.content().size());
-            fields.put("access", i.content().record() ? "record" : "stream");
-            fields.put("sha256", i.sha256());
-            writes.add(new Action(dev, Changes.address(context, dev), "atomic-write-file", Optional.of(i.object()),
-                    fields, "write " + Values.object(i.object()) + " (" + i.content().size()
-                            + (i.content().record() ? " records)" : " octets)")));
-        }
+        List<Action> writes = writes(context, dev, set.getValue());
         List<Request> plan = new ArrayList<>();
         plan.add(start);
         plan.addAll(writes);
@@ -184,32 +224,12 @@ public final class RestoreCommand extends BaseCommand {
         Map<PropertyIdentifier, BACnetValue> identity = Backups.identity(context, dev);
         long prepare = Backups.seconds(identity.get(PropertyIdentifier.RESTORE_PREPARATION_TIME));
         long complete = Backups.seconds(identity.get(PropertyIdentifier.RESTORE_COMPLETION_TIME));
-        Backups.Procedure proc = new Backups.Procedure(context, gate, plan, dev, ref, Optional.empty(),
+        Passwords.Source password = () -> Passwords.read(context, ref, dev);
+        Backups.Procedure proc = new Backups.Procedure(context, gate, dev, password, () -> { }, Optional.empty(),
                 Optional.of(abort));
         List<String> notes = new ArrayList<>();
         proc.run(() -> {
-            gate.send(start, plan, a -> ReinitCommand.send(context, dev, ReinitializedState.START_RESTORE, ref));
-            proc.started();
-            proc.waitState(Backups.PERFORMING_RESTORE, Backups.RESTORE_FAILURE, prepare);
-            List<ObjectIdentifier> listed = Backups.configurationFiles(context, dev);
-            for (Item i : set.getValue()) {
-                if (!listed.contains(i.object())) {
-                    throw new CliException(ExitCode.DEVICE_ERROR, Values.object(i.object()) + " is not in the "
-                            + "Configuration_Files of device " + dev.instance());
-                }
-            }
-            for (int k = 0; k < writes.size(); k++) {
-                proc.check();
-                Item i = set.getValue().get(k);
-                gate.send(writes.get(k), plan, a -> {
-                    String note = FileTransfer.write(context, dev, i.object(), i.content());
-                    if (note != null) {
-                        notes.add(Values.object(i.object()) + ": " + note);
-                    }
-                });
-            }
-            gate.send(end, plan, a -> ReinitCommand.send(context, dev, ReinitializedState.END_RESTORE, ref));
-            proc.closedByBody();
+            send(context, gate, proc, dev, start, end, set.getValue(), prepare, notes);
         });
         notes.forEach(n -> context.note("note: " + n));
         String state = "unknown";
@@ -221,8 +241,12 @@ public final class RestoreCommand extends BaseCommand {
             state = "not idle";
         }
         ObjectIdentifier d = ObjectIdentifier.of(ObjectType.DEVICE, dev.instance());
-        PropertyResult last = Reads.batch(context, dev, List.of(Reads.ref(d, PropertyIdentifier.LAST_RESTORE_TIME)))
-                .get(0);
+        Optional<BACnetValue> last;
+        try {
+            last = Reads.batch(context, dev, List.of(Reads.ref(d, PropertyIdentifier.LAST_RESTORE_TIME))).get(0).value();
+        } catch (BACnetException e) {
+            last = Optional.empty(); // the restore is done: only this detail is missing
+        }
         if (format == OutputFormat.JSON) {
             Map<String, Object> doc = new LinkedHashMap<>();
             doc.put("schema", SCHEMA);
@@ -232,13 +256,13 @@ public final class RestoreCommand extends BaseCommand {
             set.getValue().forEach(i -> files.add(Values.object(i.object())));
             doc.put("files", files);
             doc.put("state", state);
-            doc.put("lastRestoreTime", last.value().map(Values::json).orElse(null));
+            doc.put("lastRestoreTime", last.map(Values::json).orElse(null));
             doc.put("notes", notes);
             context.println(Json.write(doc, true));
         } else {
             context.println("restore of device " + dev.instance() + " from " + Text.oneLine(in.toString()) + ": "
                     + set.getValue().size() + " files written, device " + state
-                    + last.value().map(v -> ", Last_Restore_Time " + Values.plain(v)).orElse(""));
+                    + last.map(v -> ", Last_Restore_Time " + Values.plain(v)).orElse(""));
         }
         return state.equals("not idle") ? ExitCode.PARTIAL.code() : ExitCode.SUCCESS.code();
     }

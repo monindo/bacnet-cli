@@ -24,10 +24,13 @@ public final class Host {
     private final Clock clock;
     private final boolean shutdownHooks;
     private final Path directory;
+    private final Path base;
     private final InputStream stdin;
     private final Shutdown shutdown;
     private final Optional<String> requester;
     private final boolean agentGate;
+    private final Optional<SharedClient> shared;
+    private final Progress progress;
 
     /** Where the CLI registers what to do when the process stops on SIGINT or SIGTERM. */
     @FunctionalInterface
@@ -43,13 +46,34 @@ public final class Host {
         Runnable register(String name, Runnable action);
     }
 
+    /** Gets the progress of a long command, for a program that shows it. */
+    @FunctionalInterface
+    public interface Progress {
+
+        /**
+         * One step.
+         *
+         * @param what what the command counts, such as {@code device}
+         * @param done the steps that ended
+         * @param total all steps
+         */
+        void step(String what, int done, int total);
+    }
+
+    private static void noProgress(String what, int done, int total) {
+        // The CLI shows no progress: its notes say what it does.
+    }
+
     private Host(Map<String, String> env, Path home, String os, Confirmer confirmer, Network network, Clock clock,
-            boolean shutdownHooks, Path directory, InputStream stdin, Shutdown shutdown, Optional<String> requester,
-            boolean agentGate) {
+            boolean shutdownHooks, Path directory, Path base, InputStream stdin, Shutdown shutdown,
+            Optional<String> requester, boolean agentGate, Optional<SharedClient> shared, Progress progress) {
+        this.progress = Objects.requireNonNull(progress, "progress");
+        this.shared = Objects.requireNonNull(shared, "shared");
         this.shutdown = shutdown;
         this.requester = Objects.requireNonNull(requester, "requester");
         this.agentGate = agentGate;
         this.directory = Objects.requireNonNull(directory, "directory");
+        this.base = Objects.requireNonNull(base, "base");
         this.stdin = Objects.requireNonNull(stdin, "stdin");
         this.env = Map.copyOf(env);
         this.home = Objects.requireNonNull(home, "home");
@@ -64,7 +88,9 @@ public final class Host {
     public static Host system() {
         return new Host(System.getenv(), Path.of(System.getProperty("user.home", ".")),
                 System.getProperty("os.name", "unknown"), Confirmer.terminal(), Network.udp(), Clock.systemUTC(),
-                true, Path.of("").toAbsolutePath(), System.in, Host::runtimeHook, Optional.empty(), false);
+                true, Path.of("").toAbsolutePath(), Path.of("").toAbsolutePath(), System.in, Host::runtimeHook,
+                Optional.empty(), false,
+                Optional.empty(), Host::noProgress);
     }
 
     /**
@@ -81,7 +107,9 @@ public final class Host {
     public static Host of(Map<String, String> env, Path home, String os, Confirmer confirmer, Network network,
             Clock clock) {
         return new Host(env, home, os, confirmer, network, clock, false, Path.of("").toAbsolutePath(),
-                InputStream.nullInputStream(), (name, action) -> () -> { }, Optional.empty(), false);
+                Path.of("").toAbsolutePath(), InputStream.nullInputStream(), (name, action) -> () -> { },
+                Optional.empty(), false,
+                Optional.empty(), Host::noProgress);
     }
 
     /**
@@ -91,8 +119,20 @@ public final class Host {
      * @return the host
      */
     public Host inDirectory(Path dir) {
-        return new Host(env, home, os, confirmer, network, clock, shutdownHooks, dir.toAbsolutePath(), stdin,
-                shutdown, requester, agentGate);
+        return new Host(env, home, os, confirmer, network, clock, shutdownHooks, dir.toAbsolutePath(),
+                dir.toAbsolutePath(), stdin, shutdown, requester, agentGate, shared, progress);
+    }
+
+    /**
+     * The same host, where a command reads and writes its files in another directory. The secrets that a site profile
+     * names keep their directory: see {@link #secretsDirectory()}.
+     *
+     * @param dir the directory of the files, absolute
+     * @return the host
+     */
+    public Host withWorkspace(Path dir) {
+        return new Host(env, home, os, confirmer, network, clock, shutdownHooks, dir.toAbsolutePath(), base, stdin,
+                shutdown, requester, agentGate, shared, progress);
     }
 
     /**
@@ -102,7 +142,8 @@ public final class Host {
      * @return the host
      */
     public Host withStdin(InputStream in) {
-        return new Host(env, home, os, confirmer, network, clock, shutdownHooks, directory, in, shutdown, requester, agentGate);
+        return new Host(env, home, os, confirmer, network, clock, shutdownHooks, directory, base, in, shutdown,
+                requester, agentGate, shared, progress);
     }
 
     /**
@@ -113,8 +154,8 @@ public final class Host {
      * @return the host
      */
     public Host withShutdown(Shutdown registry) {
-        return new Host(env, home, os, confirmer, network, clock, shutdownHooks, directory, stdin,
-                Objects.requireNonNull(registry, "registry"), requester, agentGate);
+        return new Host(env, home, os, confirmer, network, clock, shutdownHooks, directory, base, stdin,
+                Objects.requireNonNull(registry, "registry"), requester, agentGate, shared, progress);
     }
 
     /**
@@ -124,8 +165,8 @@ public final class Host {
      * @return the host
      */
     public Host withoutTerminal() {
-        return new Host(env, home, os, question -> Optional.empty(), network, clock, shutdownHooks, directory,
-                InputStream.nullInputStream(), shutdown, requester, agentGate);
+        return new Host(env, home, os, question -> Optional.empty(), network, clock, shutdownHooks, directory, base,
+                InputStream.nullInputStream(), shutdown, requester, agentGate, shared, progress);
     }
 
     /**
@@ -139,7 +180,7 @@ public final class Host {
      */
     public Host forAgent(String via, Confirmer confirmer) {
         return new Host(env, home, os, Objects.requireNonNull(confirmer, "confirmer"), network, clock, shutdownHooks,
-                directory, stdin, shutdown, Optional.of(via), true);
+                directory, base, stdin, shutdown, Optional.of(via), true, shared, progress);
     }
 
     /**
@@ -153,7 +194,39 @@ public final class Host {
      */
     public Host forRequester(String via, Confirmer confirmer) {
         return new Host(env, home, os, Objects.requireNonNull(confirmer, "confirmer"), network, clock, shutdownHooks,
-                directory, stdin, shutdown, Optional.of(via), false);
+                directory, base, stdin, shutdown, Optional.of(via), false, shared, progress);
+    }
+
+    /**
+     * The same host, for commands that run at the same time in this process: each one borrows the client.
+     *
+     * @param client the client; the caller closes it after the last command
+     * @return the host
+     */
+    public Host sharing(SharedClient client) {
+        return new Host(env, home, os, confirmer, network, clock, shutdownHooks, directory, base, stdin, shutdown,
+                requester, agentGate, Optional.of(client), progress);
+    }
+
+    /**
+     * The same host, for a program that shows the progress of a long command.
+     *
+     * @param to gets each step
+     * @return the host
+     */
+    public Host withProgress(Progress to) {
+        return new Host(env, home, os, confirmer, network, clock, shutdownHooks, directory, base, stdin, shutdown,
+                requester, agentGate, shared, to);
+    }
+
+    /** Where a long command tells its progress. */
+    public Progress progress() {
+        return progress;
+    }
+
+    /** The client that the commands of this host share, or empty when each command opens its own. */
+    Optional<SharedClient> sharedClient() {
+        return shared;
     }
 
     /** The agent that sends the requests of this host, such as {@code mcp}, or empty for a person. */
@@ -174,6 +247,11 @@ public final class Host {
     /** The working directory of the process, absolute. */
     public Path directory() {
         return directory;
+    }
+
+    /** The directory of the relative paths of secrets: the working directory of the process, absolute. */
+    public Path secretsDirectory() {
+        return base;
     }
 
     /** The value of an environment variable, when it is set and not empty. */

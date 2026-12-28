@@ -3,8 +3,11 @@ package com.monindo.protocol.bacnet.cli.serve;
 import com.monindo.protocol.bacnet.BACnetValue;
 import com.monindo.protocol.bacnet.ObjectIdentifier;
 import com.monindo.protocol.bacnet.ObjectType;
+import com.monindo.protocol.bacnet.cli.config.Limits;
 import com.monindo.protocol.bacnet.cli.config.SiteProfile;
 import com.monindo.protocol.bacnet.cli.sim.Generator;
+import com.monindo.protocol.bacnet.server.TimeMaster;
+import com.monindo.protocol.bacnet.type.Recipient;
 import java.net.InetAddress;
 import java.net.URI;
 import java.nio.file.Path;
@@ -27,13 +30,17 @@ import java.util.Set;
  * @param secureConnect the {@code secure-connect} section, as in a site profile
  * @param allowFrom the requesters whose writes the devices may accept; empty: every write is refused
  * @param allowSecureConnect whether every node that the BACnet/SC hub accepts may write; no effect on another network
+ * @param alarms who may acknowledge alarms and change who receives them; nobody by default
+ * @param management who may create and delete objects; nobody by default
+ * @param control who may disable the communication of the devices and restart them; nobody by default
  * @param stateDir the directory that keeps the accepted writes across restarts
  * @param bounds the limits of the sources and scripts
  */
 public record ServeConfig(Path file, Optional<Gateway> gateway, List<Device> devices,
         Optional<SiteProfile.Network> network, Optional<SiteProfile.ForeignDeviceSettings> foreignDevice,
         Optional<SiteProfile.ScSettings> secureConnect, List<InetAddress> allowFrom, boolean allowSecureConnect,
-        Optional<Path> stateDir, Bounds bounds) {
+        AlarmAccess alarms, ObjectManagement management, DeviceControl control, Optional<Path> stateDir,
+        Bounds bounds) {
 
     /**
      * Copies the lists.
@@ -48,6 +55,9 @@ public record ServeConfig(Path file, Optional<Gateway> gateway, List<Device> dev
         Objects.requireNonNull(foreignDevice, "foreignDevice");
         Objects.requireNonNull(secureConnect, "secureConnect");
         allowFrom = List.copyOf(allowFrom);
+        Objects.requireNonNull(alarms, "alarms");
+        Objects.requireNonNull(management, "management");
+        Objects.requireNonNull(control, "control");
         Objects.requireNonNull(stateDir, "stateDir");
         Objects.requireNonNull(bounds, "bounds");
     }
@@ -60,6 +70,85 @@ public record ServeConfig(Path file, Optional<Gateway> gateway, List<Device> dev
      */
     public Optional<Device> device(int instance) {
         return devices.stream().filter(d -> d.instance() == instance).findFirst();
+    }
+
+    /**
+     * Who may do something with the alarms of the devices.
+     *
+     * @param acknowledgeFrom the addresses that may acknowledge an alarm
+     * @param acknowledgeSecureConnect whether every node that the BACnet/SC hub accepts may acknowledge
+     * @param recipientsFrom the addresses that may change the recipient lists and subscribe to a forwarder
+     * @param recipientsSecureConnect whether every node that the BACnet/SC hub accepts may do this
+     */
+    public record AlarmAccess(List<InetAddress> acknowledgeFrom, boolean acknowledgeSecureConnect,
+            List<InetAddress> recipientsFrom, boolean recipientsSecureConnect) {
+
+        /** Nobody. */
+        public static final AlarmAccess NONE = new AlarmAccess(List.of(), false, List.of(), false);
+
+        /** Copies the lists. */
+        public AlarmAccess {
+            acknowledgeFrom = List.copyOf(acknowledgeFrom);
+            recipientsFrom = List.copyOf(recipientsFrom);
+        }
+    }
+
+    /**
+     * Who may create value objects, and delete the objects that the network created.
+     *
+     * @param from the addresses that may do it
+     * @param secureConnect whether every node that the BACnet/SC hub accepts may do it
+     * @param maxObjects the most objects that the network may create in one device
+     */
+    public record ObjectManagement(List<InetAddress> from, boolean secureConnect, int maxObjects) {
+
+        /** Nobody. */
+        public static final ObjectManagement NONE = new ObjectManagement(List.of(), false, Limits.SERVE_CREATED);
+
+        /** Copies the list. */
+        public ObjectManagement {
+            from = List.copyOf(from);
+        }
+
+        /** Whether the file permits it to somebody. */
+        public boolean permitted() {
+            return !from.isEmpty() || secureConnect;
+        }
+    }
+
+    /**
+     * Who may disable the communication of a device and restart it.
+     *
+     * @param from the addresses that may do it
+     * @param secureConnect whether every node that the BACnet/SC hub accepts may do it
+     * @param password where the password comes from that each request must carry; empty: no password
+     */
+    public record DeviceControl(List<InetAddress> from, boolean secureConnect,
+            Optional<SiteProfile.SecretReference> password) {
+
+        /** Nobody. */
+        public static final DeviceControl NONE = new DeviceControl(List.of(), false, Optional.empty());
+
+        /** Copies the list. */
+        public DeviceControl {
+            from = List.copyOf(from);
+            Objects.requireNonNull(password, "password");
+        }
+
+        /** Whether the file permits it to somebody. */
+        public boolean permitted() {
+            return !from.isEmpty() || secureConnect;
+        }
+    }
+
+    /**
+     * The content of a File object.
+     *
+     * @param path the file that gives the content at the start; empty: the object starts empty
+     * @param type the File_Type
+     * @param maxSize the most bytes of the content
+     */
+    public record Content(Optional<Path> path, Optional<String> type, int maxSize) {
     }
 
     /**
@@ -82,13 +171,15 @@ public record ServeConfig(Path file, Optional<Gateway> gateway, List<Device> dev
      * @param vendorId the vendor identifier, 0 to 65535
      * @param description the Description of the Device object
      * @param location the Location of the Device object
+     * @param timeMaster who gets the time of the device, and when; empty: the device sends no time
      * @param objects the objects, in the order of the file
      */
     public record Device(int instance, String name, int vendorId, Optional<String> description,
-            Optional<String> location, List<Point> objects) {
+            Optional<String> location, Optional<TimeMasterSpec> timeMaster, List<Point> objects) {
 
         /** Copies the list. */
         public Device {
+            Objects.requireNonNull(timeMaster, "timeMaster");
             objects = List.copyOf(objects);
         }
 
@@ -100,6 +191,34 @@ public record ServeConfig(Path file, Optional<Gateway> gateway, List<Device> dev
          */
         public Optional<Point> object(ObjectIdentifier id) {
             return objects.stream().filter(p -> p.id().equals(id)).findFirst();
+        }
+    }
+
+    /**
+     * The {@code time-master} section of a device.
+     *
+     * @param every the interval, whole minutes
+     * @param align the time after the start of the hour or of the day; empty: the first message goes at the start
+     * @param recipients who gets the local time
+     * @param utcRecipients who gets UTC
+     */
+    public record TimeMasterSpec(Duration every, Optional<Duration> align, List<Recipient> recipients,
+            List<Recipient> utcRecipients) {
+
+        /** Copies the lists. */
+        public TimeMasterSpec {
+            Objects.requireNonNull(every, "every");
+            Objects.requireNonNull(align, "align");
+            recipients = List.copyOf(recipients);
+            utcRecipients = List.copyOf(utcRecipients);
+        }
+
+        /** The settings of the server. */
+        TimeMaster settings() {
+            TimeMaster.Builder b = TimeMaster.builder().interval(every).recipients(recipients)
+                    .utcRecipients(utcRecipients);
+            align.ifPresent(b::alignIntervals);
+            return b.build();
         }
     }
 
@@ -117,18 +236,23 @@ public record ServeConfig(Path file, Optional<Gateway> gateway, List<Device> dev
      * @param activeText the Active_Text of a binary object
      * @param inactiveText the Inactive_Text of a binary object
      * @param value the first Present_Value; the Relinquish_Default of a commandable object
-     * @param writable whether the network may write Present_Value (an output or a value)
+     * @param writable whether the network may write Present_Value (an output or a value), the
+     *        content (a File) or the configuration (a Schedule or a Calendar)
      * @param priorities the priorities that a write may use; empty: any
      * @param source where the value comes from
      * @param onWrite the program that carries out a write
-     * @param log what a Trend Log records
+     * @param log what a Trend Log or a Trend Log Multiple records
+     * @param content the content of a File object
+     * @param event the alarm of the object, or the settings of an object that exists for events
+     * @param schedule the settings of a Schedule or a Calendar object
      * @param where the place of the object in the file, {@code file:line:column}
      */
     public record Point(ObjectIdentifier id, String name, Optional<String> description, OptionalInt units,
             Optional<Float> covIncrement, Optional<Float> min, Optional<Float> max, List<String> states,
             Optional<String> activeText, Optional<String> inactiveText, Optional<BACnetValue> value,
             boolean writable, Set<Integer> priorities, Optional<Source> source, Optional<OnWrite> onWrite,
-            Optional<Log> log, String where) {
+            Optional<Log> log, Optional<Content> content, Optional<EventSpec> event,
+            Optional<ScheduleSpec> schedule, String where) {
 
         /** Copies the collections. */
         public Point {
@@ -157,9 +281,19 @@ public record ServeConfig(Path file, Optional<Gateway> gateway, List<Device> dev
                     || t.equals(ObjectType.MULTI_STATE_VALUE);
         }
 
-        /** Whether the object is a Trend Log. */
+        /** Whether the object is an input, an output or a value. */
+        public boolean hasValue() {
+            return analog() || binary() || multiState();
+        }
+
+        /** Whether the object is a File. */
+        public boolean file() {
+            return content.isPresent();
+        }
+
+        /** Whether the object is a Trend Log or a Trend Log Multiple. */
         public boolean trendLog() {
-            return id.type().equals(ObjectType.TREND_LOG);
+            return id.type().equals(ObjectType.TREND_LOG) || id.type().equals(ObjectType.TREND_LOG_MULTIPLE);
         }
     }
 
@@ -288,13 +422,38 @@ public record ServeConfig(Path file, Optional<Gateway> gateway, List<Device> dev
     }
 
     /**
-     * What a Trend Log records.
+     * What a Trend Log or a Trend Log Multiple records.
      *
-     * @param object the logged object, of the same device
-     * @param every the Log_Interval
+     * @param objects the logged objects, of the same device: one for a Trend Log, one or more for a Trend Log Multiple
+     * @param when when a record is made
      * @param buffer the Buffer_Size
      */
-    public record Log(ObjectIdentifier object, Duration every, int buffer) {
+    public record Log(List<ObjectIdentifier> objects, LogWhen when, int buffer) {
+        /** Copies the list. */
+        public Log {
+            objects = List.copyOf(objects);
+            Objects.requireNonNull(when, "when");
+        }
+    }
+
+    /** When a log makes a record. */
+    public sealed interface LogWhen {
+    }
+
+    /**
+     * At an interval.
+     *
+     * @param every the Log_Interval
+     */
+    public record Every(Duration every) implements LogWhen {
+    }
+
+    /**
+     * At each change.
+     *
+     * @param increment the smallest change of an analog value; empty: the COV_Increment of the object
+     */
+    public record OnChange(Optional<Float> increment) implements LogWhen {
     }
 
     /**

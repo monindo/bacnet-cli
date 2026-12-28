@@ -51,7 +51,7 @@ its meaning or goes away gives a new number.
 | `bacnet-cli/watch/1` | `watch` | one line for each value: `time`, `device`, `object`, `property`, `value`, `error`, `source` (`cov` or `poll`) |
 | `bacnet-cli/ede-export/1` | `ede export` | `directory`, `prefix`, `files`, `points`, `devices`: `device`, `points`, `error` |
 | `bacnet-cli/ede-check/1` | `ede check` | `result`, `points`, `devices`, `warnings` (file, row, column, reason), `issues` |
-| `bacnet-cli/serve-check/1` | `serve --check` | `file`, `result` (`ok` or `faults`), `gateway`, `devices` (device, name, objects, sources, writable, onWrite, trendLogs), `allowWriteFrom`, `allowWriteSecureConnect`, `sources` (device, object, source, value, reliability, reason; `null` for a source that is not run) |
+| `bacnet-cli/serve-check/1` | `serve --check` | `file`, `result` (`ok` or `faults`), `gateway`, `devices` (device, name, objects, sources, writable, onWrite, trendLogs, files, alarms, eventObjects, timeRecipients), `allowWriteFrom`, `allowWriteSecureConnect`, `alarmAccess` (acknowledgeFrom, acknowledgeSecureConnect, recipientsFrom, recipientsSecureConnect), `objectManagement` (allowFrom, allowSecureConnect, maxObjects), `deviceControl` (allowFrom, allowSecureConnect, password: whether it needs one), `sources` (device, object, source, value, reliability, reason; `null` for a source that is not run) |
 | `bacnet-cli/site/1` | `site add`, `use`, `remove` | `action`, `site`, `file` |
 | `bacnet-cli/site-list/1` | `site list` | `default`, `sites`: `name`, `default`, `file` |
 | `bacnet-cli/site-show/1` | `site show` | `name`, `file`, `default`, `readOnly`, `defaultPriority`, `network`, and the other sections of the profile |
@@ -62,18 +62,29 @@ its meaning or goes away gives a new number.
 | `bacnet-cli/bbmd-run/1` | `bbmd run` | one line for each event: `time`, `event` (`started`, `registered`, `removed`, `stopped`), `address`, `ttl` (seconds, for `registered`) |
 | `bacnet-cli/sc-hub/1` | `sc hub` | one line for each event: `time`, `event` (`started`, `stopped`), `address` (the `wss://` address of the hub) |
 | `bacnet-cli/sc-cert/1` | `sc cert` | `dir`, `certificates`: `name`, `certificate`, `key`, `san` (the names and addresses), `notAfter`, `created` (`false` for a CA that was there) |
-| `bacnet-cli/trend/1` | `trend` | `device`, `object`, `count`, `records`: `time`, `kind`, `value`, `flags`; `truncated`, `undecoded` |
+| `bacnet-cli/trend/1` | `trend` | `device`, `object`, `count`, `records`: `time`, `kind`, `value`, `flags`; `truncated`, `undecoded`. For a trend log multiple, also `members` (the names of the logged properties); each record has `time`, `kind` (`values`, `log-status`, `time-change` or `other`), `value`, and `values`: one `kind` and `value` for each member. With `--member`, the records are those of a trend log, and `member` gives its number |
+| `bacnet-cli/event-log/1` | `event-log` | `device`, `object`, `count`, `records`: `time`, `kind`; with the kind `notification`, the fields of `bacnet-cli/listen/1` except `confirmed`; with `log-status`, `time-change` or `other`, `value`; `truncated`, `undecoded` |
 | `bacnet-cli/alarms/1` | `alarms` | `devices`: the active events of each device, or its error |
 | `bacnet-cli/schedule/1` | `schedule show` | `device`, `object`, `valueType`, `weekly`, `exceptions`, `scheduleDefault`, `effectivePeriod` |
 | `bacnet-cli/schedule-set/1` | `schedule set` | `device`, `object`, `dryRun`, `sent`, `properties`, `diff` |
 | `bacnet-cli/listen/1` | `listen` (JSON lines) | `time`, `device`, `object`, `notifyType`, `eventType`, `fromState`, `toState`, `eventTime`, `notificationClass`, `priority`, `processId`, `confirmed`, `ackRequired`, `message`, `eventValues` |
-| `bacnet-cli/recipients/1` | `recipients show` | `device`, `notificationClass`, `recipients` |
-| `bacnet-cli/recipients/1` | `recipients add`, `recipients remove` | `dryRun`, `sent`, `changes` |
+| `bacnet-cli/listen-message/1` | `listen --messages` (JSON lines) | `time`, `kind` (`text-message`, `private-transfer`, `write-group`, `who-am-i`, `you-are`, `audit-notification` or `other`), `address`, `confirmed`, `content`: the fields of the message |
+| `bacnet-cli/recipients/1` | `recipients show` | `device`, `object`, `notificationClass` (`null` for a forwarder), `recipients`; for a forwarder, `subscriptions`: `recipient`, `broadcast`, `processId`, `confirmed`, `minutesRemaining` |
+| `bacnet-cli/recipients/1` | `recipients add`, `remove`, `subscribe`, `unsubscribe` | `dryRun`, `sent`, `changes` |
 | `bacnet-cli/enrollments/1` | `enrollments` | `device`, `enrollments` |
 | `bacnet-cli/file-get/1`, `bacnet-cli/file-put/1` | `file get`, `file put` | `device`, `object`, `access` (`stream` or `record`), `path` |
 | `bacnet-cli/file-records/1` | the local file of `file get` for a file with record access | `records`: each record in Base64 |
 | `bacnet-cli/ack/1`, `create/1`, `delete/1`, `dcc/1`, `reinit/1` | `ack`, `create`, `delete`, `dcc`, `reinit` | `dryRun`, `sent`, `changes`: `device`, `address`, `service`, `object`, `request` |
-| `bacnet-cli/time-sync/1` | `time-sync` | `check`, `dryRun`, `devices`: the time of each device and its drift |
+| `bacnet-cli/text-message/1`, `life-safety/1` | `text-message`, `life-safety` | as `ack` |
+| `bacnet-cli/private-transfer/1` | `private-transfer` | as `ack`, and `result`: the result block of the device, or `null` |
+| `bacnet-cli/write-group/1` | `write-group` | as `ack`; with `--everyone`, `device` is `null` and `target` is `every device` |
+| `bacnet-cli/who-am-i/1`, `you-are/1` | `who-am-i`, `you-are` | `dryRun`, `sent`, `changes`: `device` (`null`), `target`, `address`, `service`, `request` |
+| `bacnet-cli/bbmd-add/1`, `bbmd-remove/1`, `bbmd-set/1`, `bbmd-unregister/1` | `bbmd add`, `remove`, `set`, `unregister` | as `who-am-i`; `target` is the address of the BBMD, and `request` has the table `before` and `after`, or `foreignDevice` |
+| `bacnet-cli/audit-query/1` | `audit-query` | `device`, `object`, `count`, `records`: `sequence`, `time`, `kind`, `operation`, the fields of the source and of the target, `value`, `valueText`, `currentValue`, `error`; `truncated` |
+| `bacnet-cli/audit-notify/1` | `audit-notify` | as `ack` |
+| `bacnet-cli/auth-token/1` | `auth-token` | `device`, `token` (`issuer`, `issued`, `client`, `audience`, `notBefore`, `notAfter`, `scope`, `keyId`, `signatureChecked`; never the signature), `file` |
+| `bacnet-cli/access-token/1` | the local file of `auth-token --out` | the fields of `token`, `signature` and `token` in the JSON form of a value. It is a secret |
+| `bacnet-cli/time-sync/1` | `time-sync` | `check`, `dryRun`, `devices`: the time of each device and its drift; with `--everyone`, `broadcast`: the service |
 | `bacnet-cli/audit-log/1` | `audit log` | `file`, `entries` (the lines of the audit trail), `skipped` |
 | `bacnet-cli/undo/1` | `undo` | `session`, `dryRun`, `sent`, `changes` as `write`, `skipped` |
 | `bacnet-snapshot/1` | `snapshot` | `taken`, `site`, `devices`: the identity, the objects and the values of each device |
@@ -83,13 +94,15 @@ its meaning or goes away gives a new number.
 | `bacnet-cli/survey/1` | `survey` | `taken`, `site`, `deep`, `localNetwork`, `routers`, `networks`, `bbmds`, `vendors`, `devices`, `findings` |
 | `bacnet-cli/ede-diff/1` | `ede diff` | `pointsA`, `pointsB`, `equal`, `points`: each point added, removed or changed, with the changed columns |
 | `bacnet-cli/checkout/1` | `checkout` | `plan`, `site`, `started`, `passed`, `failed`, `errors`, `notRun`, `points`, `relinquished` |
-| `bacnet-probe/1` | `probe` | `id`, `time`, `tool`, `peer`, `checks`: `check`, `outcome`, `expected`, `findings`; `anomalies` |
+| `bacnet-probe/2` | `probe` | `id`, `time`, `tool`, `settings`, `peer`, `checks`: `check`, `outcome`, `expected`, `findings`; `points`, `anomalies` |
+| `bacnet-probe-write/1` | `probe-write --object` | the fields of `bacnet-probe/2`, and `notRestored` |
+| `bacnet-cli/probe-write-plan/1` | `probe-write` without `--object`, or with `--dry-run` | `device`, `sent` (always `false`), and `objects`: `object`, `name`, `write`, `inControl`; or `requests`, the plan of the dry run |
 | `bacnet-cli/backup/1` | `backup` | `device`, `dir`, `files` |
 | `bacnet-cli/restore/1` | `restore` | `device`, `dir`, `files`, `state`, `lastRestoreTime`, `notes` |
 
-The documents that start with `bacnet-` and not `bacnet-cli/` are files to keep or to send: a snapshot, a probe
-report, the manifest of a backup set (`bacnet-backup/1`). Their pages are
-[Snapshot, probe report and backup set](files.md).
+The documents that start with `bacnet-` and not `bacnet-cli/` are files to keep or to send: a snapshot, a report
+of `probe` or `probe-write`, the manifest of a backup set (`bacnet-backup/1`). Their pages are
+[Snapshot, reports of the checks and backup set](files.md).
 
 ### Values
 
@@ -102,6 +115,9 @@ A BACnet value has the same JSON form in every document: an object with its `typ
 ```
 
 An enumerated value is a number in JSON. The table gives its name, such as `degrees-celsius`.
+
+The table shows a recipient of the time or of a restart notification as `device:1001`, `192.0.2.10:47808` or `net 5 mac 0a`.
+`net 0 mac (broadcast)` is every device of the local network. The JSON keeps the full value.
 
 ### Errors of a device
 
@@ -136,6 +152,7 @@ The command writes one JSON line to `audit.jsonl` for each request that changes 
 | `command` | The command, such as `write`, `relinquish`, `reinit` or `checkout`. |
 | `site` | The site profile, or `null`. |
 | `device`, `address` | The device instance and its address. |
+| `target` | For a request that goes to no device instance: `every device`, or the address of a BBMD. `device` is then `null`. |
 | `object`, `property`, `index`, `priority` | The target of the request. |
 | `before` | The value before the change, or `null` when it could not be read. |
 | `sent` | The value sent. |

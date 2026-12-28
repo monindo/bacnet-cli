@@ -38,6 +38,9 @@ import java.util.Map;
 import java.util.OptionalLong;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
+import java.util.function.ToIntFunction;
+import java.util.function.UnaryOperator;
 
 /**
  * A device for the tests that answers from a table, for what the server of the tests does not have: Schedule objects
@@ -57,6 +60,8 @@ public final class ScriptedDevice implements AutoCloseable {
     private final Map<Integer, List<byte[]>> recordFiles = new ConcurrentHashMap<>();
     /** The services that the device received, in order. */
     public final List<String> received = new CopyOnWriteArrayList<>();
+    private final Map<Integer, UnaryOperator<byte[]>> services = new ConcurrentHashMap<>();
+    private final Map<Integer, byte[]> parameters = new ConcurrentHashMap<>();
     private volatile String password;
     private volatile int backupState;
     private volatile Duration offset = Duration.ZERO;
@@ -100,6 +105,11 @@ public final class ScriptedDevice implements AutoCloseable {
     public ScriptedDevice put(ObjectIdentifier o, PropertyIdentifier p, BACnetValue v) {
         properties.put(key(o, p.value(), OptionalLong.empty()), v);
         return this;
+    }
+
+    /** Removes a property. */
+    public void remove(ObjectIdentifier o, PropertyIdentifier p) {
+        properties.remove(key(o, p.value(), OptionalLong.empty()));
     }
 
     /** A property, or {@code null}. */
@@ -157,6 +167,12 @@ public final class ScriptedDevice implements AutoCloseable {
         return this;
     }
 
+    /** Gives no Local_Date and no Local_Time. */
+    public ScriptedDevice withoutClock() {
+        this.offset = null;
+        return this;
+    }
+
     /** Answers a ReadProperty of this property with a ComplexAck that is cut after the object identifier. */
     public ScriptedDevice malformed(PropertyIdentifier p) {
         this.malformed = p.value();
@@ -166,6 +182,98 @@ public final class ScriptedDevice implements AutoCloseable {
     /** Stays in preparing-for-backup after start-backup, until end-backup. */
     public ScriptedDevice slowBackup() {
         this.slowBackup = true;
+        return this;
+    }
+
+    /** An answer that makes the device reject the request, with the reason invalid-parameter-data-type. */
+    public static final byte[] REJECT = new byte[0];
+
+    /**
+     * Makes the device execute another confirmed service.
+     *
+     * @param service the service
+     * @param answer gives the parameters of the answer from those of the request; {@code null} for an answer without
+     *        parameters, {@link #REJECT} for a Reject
+     * @return this device
+     */
+    public ScriptedDevice answer(int service, UnaryOperator<byte[]> answer) {
+        services.put(service, answer);
+        return this;
+    }
+
+    /**
+     * A write that the device received.
+     *
+     * @param object the object
+     * @param property the property
+     * @param value the value
+     * @param priority the priority, if the request has one
+     */
+    public record Write(ObjectIdentifier object, long property, BACnetValue value, OptionalLong priority) {
+    }
+
+    /** What the device does with a write: apply it, answer a property error (code), or give no answer. */
+    public static final int APPLY = 0;
+    /** No answer, and the write is not applied. */
+    public static final int SILENT = -1;
+    /** An answer that says yes, and the write is not applied. */
+    public static final int IGNORE = -2;
+
+    private volatile ToIntFunction<Write> onWrite = w -> APPLY;
+    private final Map<Integer, Consumer<byte[]>> unconfirmed = new ConcurrentHashMap<>();
+
+    private volatile java.util.function.LongConsumer onRead = p -> { };
+
+    /** Runs before the answer of each read of a property, with its number: what another client does at that time. */
+    public ScriptedDevice onRead(java.util.function.LongConsumer action) {
+        this.onRead = action;
+        return this;
+    }
+
+    /** Decides for each WriteProperty: {@link #APPLY}, {@link #SILENT}, {@link #IGNORE} or a property error code. */
+    public ScriptedDevice onWrite(ToIntFunction<Write> decision) {
+        this.onWrite = decision;
+        return this;
+    }
+
+    /** Executes an unconfirmed service. */
+    public ScriptedDevice unconfirmed(int service, Consumer<byte[]> action) {
+        unconfirmed.put(service, action);
+        return this;
+    }
+
+    /** Adds a commandable object with empty slots. */
+    public ScriptedDevice commandable(ObjectIdentifier o, String name, BACnetValue relinquishDefault) {
+        put(o, PropertyIdentifier.OBJECT_NAME, BACnetValue.CharacterString.of(name));
+        put(o, PropertyIdentifier.PRESENT_VALUE, relinquishDefault);
+        put(o, PropertyIdentifier.RELINQUISH_DEFAULT, relinquishDefault);
+        return put(o, PropertyIdentifier.PRIORITY_ARRAY, new BACnetValue.ValueList(
+                java.util.Collections.nCopies(16, (BACnetValue) BACnetValue.Null.INSTANCE)));
+    }
+
+    /** The value of a slot of a commandable object. */
+    public BACnetValue slot(ObjectIdentifier o, int priority) {
+        return ((BACnetValue.ValueList) get(o, PropertyIdentifier.PRIORITY_ARRAY)).values().get(priority - 1);
+    }
+
+    /** Commands a commandable object, as another client does. */
+    public void command(ObjectIdentifier o, int priority, BACnetValue value) {
+        List<BACnetValue> slots = new ArrayList<>(((BACnetValue.ValueList) get(o, PropertyIdentifier.PRIORITY_ARRAY))
+                .values());
+        slots.set(priority - 1, value);
+        put(o, PropertyIdentifier.PRIORITY_ARRAY, new BACnetValue.ValueList(slots));
+        put(o, PropertyIdentifier.PRESENT_VALUE, slots.stream().filter(v -> !(v instanceof BACnetValue.Null))
+                .findFirst().orElse(get(o, PropertyIdentifier.RELINQUISH_DEFAULT)));
+    }
+
+    /** The parameters of the last request of a confirmed service, or of an unconfirmed one: 1000 more. */
+    public byte[] parameters(int service) {
+        return parameters.get(service);
+    }
+
+    /** Sets the state of backup and restore, for a device whose ReinitializeDevice the test answers. */
+    public ScriptedDevice backupState(int state) {
+        this.backupState = state;
         return this;
     }
 
@@ -207,6 +315,11 @@ public final class ScriptedDevice implements AutoCloseable {
                     received.add("time-synchronization");
                 case Apdu.UnconfirmedRequest u when u.serviceChoice() == ServiceChoice.UTC_TIME_SYNCHRONIZATION ->
                     received.add("utc-time-synchronization");
+                case Apdu.UnconfirmedRequest u -> {
+                    received.add("unconfirmed " + u.serviceChoice());
+                    parameters.put(1000 + u.serviceChoice(), u.parameters());
+                    unconfirmed.getOrDefault(u.serviceChoice(), x -> { }).accept(u.parameters());
+                }
                 case Apdu.ConfirmedRequest c -> {
                     received.add(Integer.toString(c.serviceChoice()));
                     confirmed(c, source);
@@ -220,6 +333,18 @@ public final class ScriptedDevice implements AutoCloseable {
     }
 
     private void confirmed(Apdu.ConfirmedRequest c, BACnetAddress from) throws IOException, DecodeException {
+        parameters.put(c.serviceChoice(), c.parameters());
+        if (services.containsKey(c.serviceChoice())) {
+            byte[] answer = services.get(c.serviceChoice()).apply(c.parameters());
+            if (answer == null) {
+                simpleAck(c, from);
+            } else if (answer == REJECT) {
+                send(new Apdu.Reject(c.invokeId(), 3), from);
+            } else {
+                send(new Apdu.ComplexAck(false, false, c.invokeId(), 0, 0, c.serviceChoice(), answer), from);
+            }
+            return;
+        }
         switch (c.serviceChoice()) {
             case ServiceChoice.READ_PROPERTY -> readProperty(c, from);
             case ServiceChoice.READ_PROPERTY_MULTIPLE -> readPropertyMultiple(c, from);
@@ -261,10 +386,11 @@ public final class ScriptedDevice implements AutoCloseable {
     }
 
     private BACnetValue value(ObjectIdentifier o, long property, OptionalLong index) {
+        onRead.accept(property);
         if (property == PropertyIdentifier.BACKUP_AND_RESTORE_STATE.value() && o.equals(device)) {
             return new BACnetValue.Enumerated(backupState);
         }
-        if (o.equals(device) && (property == PropertyIdentifier.LOCAL_DATE.value()
+        if (offset != null && o.equals(device) && (property == PropertyIdentifier.LOCAL_DATE.value()
                 || property == PropertyIdentifier.LOCAL_TIME.value())) {
             LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC).plus(offset);
             return property == PropertyIdentifier.LOCAL_DATE.value()
@@ -333,8 +459,30 @@ public final class ScriptedDevice implements AutoCloseable {
         long property = p.contextEnumerated(1, "property");
         p.optionalContextUnsigned(2, "index");
         BACnetValue value = ApduParams.toValue(p.constructed(3, "value"));
-        p.optionalContextUnsigned(4, "priority");
+        OptionalLong priority = p.optionalContextUnsigned(4, "priority");
         p.expectEnd();
+        int decision = onWrite.applyAsInt(new Write(o, property, value, priority));
+        if (decision == SILENT) {
+            return;
+        }
+        if (decision == IGNORE) {
+            simpleAck(c, from);
+            return;
+        }
+        if (decision > 0) {
+            error(c, from, 2, decision);
+            return;
+        }
+        if (property == PropertyIdentifier.PRESENT_VALUE.value() && get(o, PropertyIdentifier.PRIORITY_ARRAY) != null) {
+            command(o, (int) priority.orElse(16), value);
+            simpleAck(c, from);
+            return;
+        }
+        if (priority.isPresent() && property == PropertyIdentifier.PRESENT_VALUE.value()
+                && get(o, PropertyIdentifier.PRIORITY_ARRAY) == null) {
+            error(c, from, 2, 40); // as strict as some real devices: no priority without a priority array
+            return;
+        }
         if (property == PropertyIdentifier.RECORD_COUNT.value() && recordFiles.containsKey(o.instance())) {
             List<byte[]> r = recordFiles.get(o.instance());
             int n = (int) ((BACnetValue.Unsigned) value).value();

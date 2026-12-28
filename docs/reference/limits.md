@@ -31,11 +31,15 @@ page.
 | objects of one device of an EDE set (`sim --max-objects`) | 10000 | 1 to 10000 |
 | `sim --period` | 5s | 1s to 1h |
 | `sim --duration` | none: until Ctrl+C | 1s to 30d |
-| `sim --allow-write` addresses | none: every write is refused | 1 to 32 |
-| `sim --state-dir`: state file of one device | 1 MiB, 10000 states | fixed |
+| `sim --allow-write`, `--allow-ack`, `--allow-recipients`: addresses of each option | none: everything is refused | 1 to 32 |
+| `auth-token --verify-with`: key file | 4 KiB | fixed |
+| `sim --state-dir`, `serve` with `state-dir`: state file of one device | 16 MiB, 10000 states | fixed |
 | `serve`: configuration file | 1 MiB | fixed |
 | `serve`: devices behind one gateway | 1000 | fixed |
 | `serve`: objects of one device | 10000 | fixed |
+| `serve`: bytes of one File object (`file.max-size`) | 1 MiB | 1 byte to 1 MiB |
+| `serve`: objects that the network creates in one device (`object-management.max-objects`) | 100 | 1 to 1000 |
+| `serve` with `state-dir`: writable files and log records of one device | 10.5 MiB | each Event Log counts for 256 KiB; each Trend Log and Trend Log Multiple for 32 bytes for each object of each record of `buffer`, at most 256 KiB |
 | `serve`: programs that run at once (`limits.scripts`), for the sources and for the writes each | 4 | 1 to 64 |
 | `serve`: bytes read from a program or a file (`limits.output-bytes`) | 64 KiB | 1 KiB to 16 MiB |
 | `serve`: bytes of an HTTP answer (`limits.http-bytes`) | 1 MiB | 1 KiB to 64 MiB |
@@ -47,7 +51,12 @@ page.
 | `serve`: run of an `on-write` program (`timeout`) | 2s | 100ms to 55s |
 | `serve`: one request of a client of `--metrics` | 5s | fixed |
 | `serve`: arguments of one program | 64, each at most 4096 characters | fixed |
-| `serve`: records of one Trend Log (`buffer`) | 1440 | 1 to 10000 |
+| `serve`: records of one Trend Log or Trend Log Multiple (`log.buffer`) | 1440 | 1 to 10000 |
+| `serve`: log interval (`log.every`) | 1m | 1s to 1d |
+| `serve`: objects of one Trend Log Multiple (`log.objects`) |  | 1 to 32 |
+| `serve`: objects that one Schedule writes (`schedule.targets`) |  | 1 to 32 |
+| `serve`: interval of the time (`time-master.every`) |  | 1m to 30d |
+| `serve`: recipients of the time, in each of the two lists of `time-master` |  | 0 to 32 |
 | records read by one `trend` (`--limit`) | 100000 | 1 to 10000000 |
 | events read from one device (`alarms`, `ack`) | 10000 | fixed |
 | size of one file of `file get`, `file put`, `backup` and `restore` (`--max-size`) | 64 MiB | 1 octet to 1 GiB |
@@ -71,7 +80,13 @@ page.
 | `sc cert`: names of one run |  | 1 to 64, each with at most 16 addresses and names |
 | `sc cert`: validity of the certificates (`--days`) | 30 days | 1 to 825 days |
 | `bbmd run`, `sc hub`, `ui`: run time (`--duration`) | until Ctrl+C | 1s to 30d |
-| `ui`: requests that run at the same time | 1 | fixed |
+| `ui`: tasks that run at the same time |  | 8; one change at a time |
+| `ui`: tasks in the list |  | 100; the oldest that ended go first |
+| `ui`: events of one task |  | 10000, and 16 MiB of text; the oldest go first |
+| `ui`: pages open at the same time |  | 4 |
 | `ui`: body of a request |  | 64 KiB |
 | `ui`: changes that wait for a confirmation |  | 16, each valid 5 min |
-| `ui`: output of one command of the page |  | 64 MiB |
+| `ui`: result of one task |  | 64 MiB; 128 MiB for all tasks |
+| `ui`: one upload |  | 64 MiB; 256 MiB and 2000 files for all uploads |
+| `ui`: requests of one change that the page lists |  | 2000; it always gives the total |
+| `ui`: wait for the answer to a question of a task |  | 5 min, then no |

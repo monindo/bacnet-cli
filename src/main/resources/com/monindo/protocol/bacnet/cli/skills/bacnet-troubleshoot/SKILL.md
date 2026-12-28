@@ -98,14 +98,19 @@ Do these steps in this order. Each step is read-only.
 2. **Which class?** Read `notification-class` of the object. Check that this Notification Class exists.
 3. **Who receives it?** Run `bacnet recipients show 1001 <class>`. Check the address and the UDP port of this
    computer, the transitions, the days and the time window. The device uses its own clock for them: run
-   `bacnet time-sync 1001 --check`.
+   `bacnet time-sync 1001 --check`. A wrong clock also moves the times of its schedules and its trend logs.
 4. **Is somebody listening?** `listen` must run on the port of the entry. A firewall must let UDP in.
 5. **Confirmed destination?** Some devices send no confirmed notification to an address that they did not learn
    before. Propose an unconfirmed destination.
 6. **Device destination?** The device must find that device with Who-Is. `bacnet` does not answer Who-Is: a
    destination for this computer must be an address.
+7. **Through a forwarder?** A `device:N` destination can be a device with a `notification-forwarder` object. Find it with
+   `bacnet objects N --type notification-forwarder`, run `bacnet recipients show N nf:1`, and read its
+   `process-identifier-filter` and `out-of-service`. A subscription ends after its minutes.
+8. **Was it sent?** If a device has an `event-log` object, run `bacnet event-log N el:1 --last 20`. An event in the log
+   of the sender that does not arrive points to the network or to the recipient.
 
-A change of the destinations is a write: show the `--dry-run` output of `recipients add` and ask for approval.
+A change of the destinations is a write: show the `--dry-run` output of `recipients add` or `recipients subscribe` and ask for approval.
 
 ## Report
 

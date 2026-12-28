@@ -3,6 +3,7 @@ package com.monindo.protocol.bacnet.cli.command;
 import com.monindo.protocol.bacnet.BACnetException;
 import com.monindo.protocol.bacnet.BACnetValue;
 import com.monindo.protocol.bacnet.DeviceIdentifier;
+import com.monindo.protocol.bacnet.ErrorCode;
 import com.monindo.protocol.bacnet.ObjectIdentifier;
 import com.monindo.protocol.bacnet.Priority;
 import com.monindo.protocol.bacnet.PropertyIdentifier;
@@ -117,15 +118,31 @@ public final class WriteCommand extends BaseCommand {
         Optional<BACnetValue> before = plan.get(0).value();
         boolean commandable = pv && plan.get(1).value().filter(v -> v instanceof BACnetValue.ValueList l
                 && l.values().size() == 16).isPresent();
-        Optional<Priority> prio = Changes.priority(context, priority);
+        boolean agent = context.host().agent().isPresent();
+        // An agent never gets a priority that it did not give: not the default of the site either.
+        Optional<Priority> prio = agent && priority == null ? Optional.empty() : Changes.priority(context, priority);
+        boolean noArray = !pv || plan.get(1).error()
+                .filter(e -> e.errorCode().equals(ErrorCode.UNKNOWN_PROPERTY)).isPresent();
+        if (agent && prio.isEmpty() && !noArray) {
+            throw new CliException(ExitCode.REFUSED, "refused: " + Values.object(o) + " present-value "
+                    + (commandable ? "has a priority array: give a priority of the mcp.writable list of the site "
+                    + "profile" : "can have a priority array, because the device did not say that it has none")
+                    + ". Nothing was sent.");
+        }
         if (commandable && prio.isEmpty()) {
             throw new CliException(ExitCode.USAGE, Values.object(o) + " present-value is commandable: give "
                     + "--priority 1 to 16 (8 is the manual operator), or a default-priority in the site profile. "
                     + "Nothing was sent.");
         }
         if (!commandable && prio.isPresent()) {
-            context.note("note: " + Values.object(o) + " " + p.name() + " has no priority array: the device ignores "
-                    + "the priority");
+            if (noArray && priority == null) {
+                prio = Optional.empty(); // some devices refuse a priority there, and nobody asked for it in this command
+                context.note("note: " + Values.object(o) + " " + p.name() + " has no priority array: the default priority "
+                        + "of the site is not sent");
+            } else {
+                context.note("note: " + Values.object(o) + " " + p.name() + " has no priority array: the device ignores "
+                        + "the priority, or refuses the write");
+            }
         }
         List<String> stateTexts = List.of();
         if (states) {

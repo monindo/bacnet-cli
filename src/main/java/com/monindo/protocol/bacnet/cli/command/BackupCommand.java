@@ -109,50 +109,20 @@ public final class BackupCommand extends BaseCommand {
             plan.forEach(r -> context.println("dry run, not sent: " + SafetyGate.describe(r)));
             return ExitCode.SUCCESS.code();
         }
-        Backups.Procedure proc = new Backups.Procedure(context, gate, plan, dev, ref, Optional.of(end),
+        Passwords.Source password = () -> Passwords.read(context, ref, dev);
+        Backups.Procedure proc = new Backups.Procedure(context, gate, dev, password, () -> { }, Optional.of(end),
                 Optional.empty());
         Map<PropertyIdentifier, BACnetValue> identity = Backups.identity(context, dev);
         long prepare = Backups.seconds(identity.get(PropertyIdentifier.BACKUP_PREPARATION_TIME));
         List<Map<String, Object>> files = new ArrayList<>();
         proc.run(() -> {
-            gate.send(start, plan, a -> ReinitCommand.send(context, dev, ReinitializedState.START_BACKUP, ref));
-            proc.started();
+            proc.begin(start);
             proc.waitState(Backups.PERFORMING_BACKUP, Backups.BACKUP_FAILURE, prepare);
             List<ObjectIdentifier> list = Backups.configurationFiles(context, dev);
             context.note("backup of device " + dev.instance() + ": " + list.size() + " configuration files");
-            long total = 0;
-            for (ObjectIdentifier f : list) {
-                boolean record = FileTransfer.recordAccess(context, dev, f);
-                FileTransfer.Content c = FileTransfer.read(context, dev, f, record, max - total);
-                total += c.record() ? c.records().stream().mapToLong(r -> r.length).sum() : c.octets().length;
-                byte[] bytes = c.record() ? FileTransfer.localRecords(c.records()) : c.octets();
-                String name = Backups.fileName(f, record);
-                FileTransfer.writeLocal(out.resolve(name), bytes, force);
-                Map<String, Object> m = new LinkedHashMap<>();
-                m.put("object", Values.object(f));
-                m.put("access", record ? "record" : "stream");
-                m.put("size", c.size());
-                m.put("sha256", FileTransfer.sha256(bytes));
-                m.put("file", name);
-                files.add(m);
-            }
+            Backups.read(context, dev, list, max, proc::check, (f, c) -> files.add(Backups.save(out, f, c, force)));
         });
-        Map<String, Object> manifest = new LinkedHashMap<>();
-        manifest.put("schema", Backups.SCHEMA);
-        manifest.put("device", dev.instance());
-        manifest.put("time", Instant.now(context.host().clock()).truncatedTo(ChronoUnit.SECONDS).toString());
-        for (PropertyIdentifier p : List.of(PropertyIdentifier.VENDOR_IDENTIFIER, PropertyIdentifier.DATABASE_REVISION)) {
-            BACnetValue v = identity.get(p);
-            manifest.put(Backups.key(p), v instanceof BACnetValue.Unsigned u ? u.value() : null);
-        }
-        for (PropertyIdentifier p : List.of(PropertyIdentifier.VENDOR_NAME, PropertyIdentifier.MODEL_NAME,
-                PropertyIdentifier.FIRMWARE_REVISION, PropertyIdentifier.APPLICATION_SOFTWARE_VERSION)) {
-            BACnetValue v = identity.get(p);
-            manifest.put(Backups.key(p), v instanceof BACnetValue.CharacterString s ? s.text() : null);
-        }
-        manifest.put("files", files);
-        FileTransfer.writeLocal(out.resolve(Backups.MANIFEST), (Json.write(manifest, true) + "\n")
-                .getBytes(StandardCharsets.UTF_8), force);
+        Backups.manifest(context, dev, identity, files, out, force);
         if (format == OutputFormat.JSON) {
             Map<String, Object> doc = new LinkedHashMap<>();
             doc.put("schema", SCHEMA);
@@ -169,7 +139,7 @@ public final class BackupCommand extends BaseCommand {
             context.println("backup of device " + dev.instance() + " in " + Text.oneLine(out.toString()) + ": "
                     + files.size() + " files");
         }
-        return ExitCode.SUCCESS.code();
+        return (proc.unrecorded().isPresent() ? ExitCode.INTERNAL : ExitCode.SUCCESS).code();
     }
 
     /** Checks that the directory of a backup can be used. Static for the tests. */

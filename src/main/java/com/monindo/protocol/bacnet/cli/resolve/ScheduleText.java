@@ -1,4 +1,4 @@
-package com.monindo.protocol.bacnet.cli.command;
+package com.monindo.protocol.bacnet.cli.resolve;
 
 import com.monindo.protocol.bacnet.BACnetValue;
 import com.monindo.protocol.bacnet.ObjectIdentifier;
@@ -9,8 +9,6 @@ import com.monindo.protocol.bacnet.cli.ExitCode;
 import com.monindo.protocol.bacnet.cli.config.Yaml;
 import com.monindo.protocol.bacnet.cli.output.Times;
 import com.monindo.protocol.bacnet.cli.output.Values;
-import com.monindo.protocol.bacnet.cli.resolve.ObjectNames;
-import com.monindo.protocol.bacnet.cli.resolve.ValueParser;
 import com.monindo.protocol.bacnet.type.CalendarEntry;
 import com.monindo.protocol.bacnet.type.DailySchedule;
 import com.monindo.protocol.bacnet.type.DateRange;
@@ -26,16 +24,17 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * The text form of a schedule, in YAML: what {@code schedule show} writes and {@code schedule set} reads. Each entry of
+ * The text form of a schedule, in YAML: what {@code schedule show} writes, and what {@code schedule set} and the file
+ * of {@code serve} read. Each entry of
  * a day is {@code "HH:MM[:SS[.hh]] VALUE"}; the value type of the file says how to read a number.
  */
-final class ScheduleText {
+public final class ScheduleText {
 
     /** The days of the week, in the order of Weekly_Schedule. */
-    static final List<String> DAYS = List.of("monday", "tuesday", "wednesday", "thursday", "friday", "saturday",
+    public static final List<String> DAYS = List.of("monday", "tuesday", "wednesday", "thursday", "friday", "saturday",
             "sunday");
     /** The value types of a file. */
-    static final List<String> TYPES = List.of("real", "double", "unsigned", "signed", "enumerated", "boolean", "text",
+    public static final List<String> TYPES = List.of("real", "double", "unsigned", "signed", "enumerated", "boolean", "text",
             "null");
 
     private static final Pattern TIME = Pattern.compile("([0-9]{1,2}):([0-9][0-9])(?::([0-9][0-9]))?"
@@ -54,11 +53,16 @@ final class ScheduleText {
      * @param weekly the seven days, if the file has {@code weekly}
      * @param exceptions the exceptions, if the file has {@code exceptions}
      */
-    record Parsed(String valueType, Optional<List<DailySchedule>> weekly, Optional<List<SpecialEvent>> exceptions) {
+    public record Parsed(String valueType, Optional<List<DailySchedule>> weekly, Optional<List<SpecialEvent>> exceptions) {
     }
 
-    /** The value type of a value: {@code real}, {@code enumerated}, … */
-    static Optional<String> typeOf(BACnetValue v) {
+    /**
+     * The value type of a value.
+     *
+     * @param v the value
+     * @return one of {@link #TYPES}, or empty for another datatype and for NULL
+     */
+    public static Optional<String> typeOf(BACnetValue v) {
         return Optional.ofNullable(switch (v) {
             case BACnetValue.Real r -> "real";
             case BACnetValue.DoubleValue d -> "double";
@@ -80,7 +84,7 @@ final class ScheduleText {
      * @param exceptions the exception schedule, if the device has one
      * @return the YAML text
      */
-    static String write(List<String> header, String valueType, Optional<List<DailySchedule>> weekly,
+    public static String write(List<String> header, String valueType, Optional<List<DailySchedule>> weekly,
             Optional<List<SpecialEvent>> exceptions) {
         StringBuilder sb = new StringBuilder();
         for (String h : header) {
@@ -126,8 +130,13 @@ final class ScheduleText {
         return "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
     }
 
-    /** A value as the text form writes it. */
-    static String value(BACnetValue v) {
+    /**
+     * A value as the text form writes it.
+     *
+     * @param v the value
+     * @return the text
+     */
+    public static String value(BACnetValue v) {
         return switch (v) {
             case BACnetValue.Null n -> "null";
             case BACnetValue.Enumerated e when e.value() == 0 -> "inactive";
@@ -173,12 +182,29 @@ final class ScheduleText {
      * @return what it gives
      * @throws CliException with {@link ExitCode#USAGE} for a key or a value that is not valid
      */
-    static Parsed read(Yaml.YamlMap m) {
+    public static Parsed read(Yaml.YamlMap m) {
         String type = m.text("value-type").map(Ascii::lower).orElseThrow(() -> m.error("value-type is missing: one "
                 + "of " + String.join(", ", TYPES)));
         if (!TYPES.contains(type)) {
             throw m.error("value-type: one of " + String.join(", ", TYPES));
         }
+        Parsed parsed = parts(m, type);
+        m.noOtherKeys();
+        if (parsed.weekly().isEmpty() && parsed.exceptions().isEmpty()) {
+            throw m.error("the file gives neither weekly nor exceptions");
+        }
+        return parsed;
+    }
+
+    /**
+     * Reads {@code weekly} and {@code exceptions} of a map that can have other keys.
+     *
+     * @param m the map
+     * @param type the value type: one of {@link #TYPES}
+     * @return what it gives
+     * @throws CliException with {@link ExitCode#USAGE} for a value that is not valid
+     */
+    public static Parsed parts(Yaml.YamlMap m, String type) {
         Optional<List<DailySchedule>> weekly = m.map("weekly").map(w -> {
             List<DailySchedule> days = new ArrayList<>();
             for (String day : DAYS) {
@@ -199,10 +225,6 @@ final class ScheduleText {
             }
             exceptions = Optional.of(list);
         }
-        m.noOtherKeys();
-        if (weekly.isEmpty() && exceptions.isEmpty()) {
-            throw m.error("the file gives neither weekly nor exceptions");
-        }
         return new Parsed(type, weekly, exceptions);
     }
 
@@ -214,27 +236,9 @@ final class ScheduleText {
                 throw e.error("calendar: expected a Calendar object, such as calendar,1");
             }
             period = new SpecialEventPeriod.OfCalendarReference(id);
-        } else if (e.has("date")) {
-            period = new SpecialEventPeriod.OfCalendarEntry(new CalendarEntry.OfDate(date(e.value("date")
-                    .orElseThrow())));
-        } else if (e.has("from")) {
-            Yaml.YamlValue to = e.value("to").orElseThrow(() -> e.error("from needs to"));
-            period = new SpecialEventPeriod.OfCalendarEntry(new CalendarEntry.OfDateRange(new DateRange(
-                    date(e.value("from").orElseThrow()), date(to))));
-        } else if (e.has("week-n-day")) {
-            Yaml.YamlValue w = e.value("week-n-day").orElseThrow();
-            Matcher mm = WEEK_N_DAY.matcher(w.text().strip());
-            if (!mm.matches()) {
-                throw w.error("week-n-day: expected MONTH,WEEK,DAY with * for any: 12,*,7");
-            }
-            byte[] o = new byte[3];
-            for (int i = 0; i < 3; i++) {
-                String part = mm.group(i + 1);
-                o[i] = (byte) (part.equals("*") ? 0xFF : Integer.parseInt(part));
-            }
-            period = new SpecialEventPeriod.OfCalendarEntry(new CalendarEntry.OfWeekNDay(new BACnetValue.OctetString(o)));
         } else {
-            throw e.error("an exception needs date, from and to, week-n-day, or calendar");
+            period = new SpecialEventPeriod.OfCalendarEntry(calendarEntry(e).orElseThrow(() -> e.error("an exception "
+                    + "needs date, from and to, week-n-day, or calendar")));
         }
         int priority = e.integer("priority", 1, 16).orElseThrow(() -> e.error("priority is missing: 1 to 16"));
         List<TimeValue> times = new ArrayList<>();
@@ -245,7 +249,46 @@ final class ScheduleText {
         return new SpecialEvent(period, times, priority);
     }
 
-    private static BACnetValue.Date date(Yaml.YamlValue v) {
+    /**
+     * The calendar entry of a map: {@code date}, {@code from} and {@code to}, or {@code week-n-day}.
+     *
+     * @param e the map
+     * @return the entry, or empty when the map has none of these keys
+     * @throws CliException with {@link ExitCode#USAGE} for a value that is not valid
+     */
+    public static Optional<CalendarEntry> calendarEntry(Yaml.YamlMap e) {
+        if (e.has("date")) {
+            return Optional.of(new CalendarEntry.OfDate(date(e.value("date").orElseThrow())));
+        }
+        if (e.has("from")) {
+            Yaml.YamlValue to = e.value("to").orElseThrow(() -> e.error("from needs to"));
+            return Optional.of(new CalendarEntry.OfDateRange(new DateRange(date(e.value("from").orElseThrow()),
+                    date(to))));
+        }
+        if (e.has("week-n-day")) {
+            Yaml.YamlValue w = e.value("week-n-day").orElseThrow();
+            Matcher mm = WEEK_N_DAY.matcher(w.text().strip());
+            if (!mm.matches()) {
+                throw w.error("week-n-day: expected MONTH,WEEK,DAY with * for any: 12,*,7");
+            }
+            byte[] o = new byte[3];
+            for (int i = 0; i < 3; i++) {
+                String part = mm.group(i + 1);
+                o[i] = (byte) (part.equals("*") ? 0xFF : Integer.parseInt(part));
+            }
+            return Optional.of(new CalendarEntry.OfWeekNDay(new BACnetValue.OctetString(o)));
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * A date, with {@code *} for a field that matches any value.
+     *
+     * @param v the text of the file
+     * @return the date
+     * @throws CliException with {@link ExitCode#USAGE} for a text that is not a date
+     */
+    public static BACnetValue.Date date(Yaml.YamlValue v) {
         Matcher m = DATE.matcher(v.text().strip());
         if (!m.matches()) {
             throw v.error("expected a date YYYY-MM-DD, with * for any field: ****-12-25");
@@ -290,7 +333,16 @@ final class ScheduleText {
         return new TimeValue(time, parse(v, value, type));
     }
 
-    private static BACnetValue parse(Yaml.YamlValue where, String text, String type) {
+    /**
+     * A value of a schedule.
+     *
+     * @param where the place of the text, for the messages
+     * @param text the text
+     * @param type the value type: one of {@link #TYPES}
+     * @return the value; NULL for {@code null}
+     * @throws CliException with {@link ExitCode#USAGE} for a text that is not a value of this type
+     */
+    public static BACnetValue parse(Yaml.YamlValue where, String text, String type) {
         if (Ascii.equalsIgnoreCase(text, "null")) {
             return BACnetValue.Null.INSTANCE;
         }

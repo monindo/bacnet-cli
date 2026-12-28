@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.monindo.protocol.bacnet.ObjectIdentifier;
 import com.monindo.protocol.bacnet.ObjectType;
+import com.monindo.protocol.bacnet.cli.config.Limits;
 import com.monindo.protocol.bacnet.server.StateBatch;
 import com.monindo.protocol.bacnet.server.StoredState;
 import java.io.IOException;
@@ -84,12 +85,13 @@ class SimPartsTest {
             Files.writeString(store.file(), bad);
             assertThatThrownBy(store::load).as(bad).isInstanceOf(IOException.class);
         }
-        Files.writeString(store.file(), "x".repeat((1 << 20) + 1));
+        Files.writeString(store.file(), "x".repeat(Limits.SIM_STATE_BYTES + 1));
         assertThatThrownBy(store::load).isInstanceOf(IOException.class);
         store.erase();
         assertThat(store.file()).doesNotExist();
         assertThat(store.load()).isEmpty();
-        assertThatThrownBy(() -> store.commit(new StateBatch(List.of(new StoredState(ao, new byte[1 << 20])),
+        assertThatThrownBy(() -> store.commit(new StateBatch(List.of(new StoredState(ao,
+                new byte[Limits.SIM_STATE_BYTES])),
                 Set.of()))).hasMessageContaining("bytes");
     }
 }

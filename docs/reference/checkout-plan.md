@@ -37,7 +37,7 @@ Each point has `command` or `read`, not both.
 | Key of a point | Value |
 |---|---|
 | `name` | The name of the point in the reports. Optional. |
-| `command` | `device`, `object`, `property` (default `present-value`), `value` (required), `priority` (default: `defaults.priority`). |
+| `command` | `device`, `object`, `property` (default `present-value`), `value` (required), `priority` (default: `defaults.priority`). The object must have a priority array, because the run relinquishes the command at the end. |
 | `read` | `device`, `object`, `property` (default `present-value`). |
 | `expect` | The check, below. Required with `read`. |
 | `settle` | The wait of this point, with `command` only. |

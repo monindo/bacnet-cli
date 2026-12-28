@@ -2,6 +2,7 @@ package com.monindo.protocol.bacnet.cli.safety;
 
 import com.monindo.protocol.bacnet.cli.Ascii;
 import java.io.Console;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -18,6 +19,17 @@ public interface Confirmer {
      * @return {@code true} for yes, {@code false} for any other answer, or empty when no terminal can ask
      */
     Optional<Boolean> ask(String question);
+
+    /**
+     * Asks to confirm a plan. A program that can show the whole plan does it here; the default asks the question.
+     *
+     * @param plan every request of the plan, in order
+     * @param question the question, on one line; it names the first request only
+     * @return as {@link #ask}
+     */
+    default Optional<Boolean> confirm(List<? extends Request> plan, String question) {
+        return ask(question);
+    }
 
     /**
      * Asks for a password, with no echo. The caller clears the array after use.

@@ -33,6 +33,9 @@ public final class AuditTrail {
     /** The file name. */
     public static final String FILE = "audit.jsonl";
 
+    /** One writer at a time in this process: several commands can run in it. */
+    private static final Object WRITER = new Object();
+
     private final Path dir;
     private final String session;
     private final Clock clock;
@@ -94,6 +97,12 @@ public final class AuditTrail {
         line.put("session", session);
         line.putAll(fields);
         byte[] bytes = (Json.write(line, false) + "\n").getBytes(StandardCharsets.UTF_8);
+        synchronized (WRITER) {
+            store(bytes);
+        }
+    }
+
+    private void store(byte[] bytes) throws IOException {
         SecureFiles.directories(dir);
         if (Files.exists(file()) && Files.size(file()) + bytes.length > Limits.AUDIT_BYTES) {
             rotate();

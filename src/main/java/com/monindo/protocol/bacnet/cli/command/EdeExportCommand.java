@@ -114,10 +114,11 @@ public final class EdeExportCommand extends BaseCommand {
         if (max < 1 || max > Limits.MAX_OBJECTS) {
             throw new CliException(ExitCode.USAGE, "--max-points: must be 1 to " + Limits.MAX_OBJECTS);
         }
+        Path target = context.host().directory().resolve(dir);
         List<Path> files = new ArrayList<>();
         for (EdeFile f : EdeFile.values()) {
             try {
-                files.add(dir.resolve(f.fileName(prefix)));
+                files.add(target.resolve(f.fileName(prefix)));
             } catch (IllegalArgumentException e) {
                 throw new CliException(ExitCode.USAGE, "'" + Text.escape(prefix) + "' is not an EDE prefix: "
                         + Text.oneLine(e.getMessage()));
@@ -134,6 +135,7 @@ public final class EdeExportCommand extends BaseCommand {
         List<Integer> instances = all ? discover(session) : resolve();
         List<Result> results = new ArrayList<>();
         for (int instance : instances) {
+            context.host().progress().step("device", results.size(), instances.size());
             results.add(collect(session, instance, max));
         }
         List<EdeSet> sets = results.stream().flatMap(r -> r.set().stream()).toList();
@@ -143,8 +145,8 @@ public final class EdeExportCommand extends BaseCommand {
                     + first.error().orElse(""));
         }
         EdeSet merged = merge(sets, prefix);
-        Files.createDirectories(dir);
-        Ede.writeSet(merged, dir, prefix, EdeWriteOptions.DEFAULT);
+        Files.createDirectories(target);
+        Ede.writeSet(merged, target, prefix, EdeWriteOptions.DEFAULT);
         write(format, results, files, merged);
         return results.size() == sets.size() ? ExitCode.SUCCESS.code() : ExitCode.PARTIAL.code();
     }

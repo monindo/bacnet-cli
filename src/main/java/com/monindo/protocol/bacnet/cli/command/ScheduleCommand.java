@@ -26,6 +26,7 @@ import com.monindo.protocol.bacnet.cli.resolve.ObjectResolver;
 import com.monindo.protocol.bacnet.cli.safety.Change;
 import com.monindo.protocol.bacnet.cli.safety.SafetyGate;
 import com.monindo.protocol.bacnet.json.BACnetJson;
+import com.monindo.protocol.bacnet.cli.resolve.ScheduleText;
 import com.monindo.protocol.bacnet.type.DailySchedule;
 import com.monindo.protocol.bacnet.type.Datatype;
 import com.monindo.protocol.bacnet.type.Datatypes;

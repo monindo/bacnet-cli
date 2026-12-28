@@ -12,8 +12,12 @@ You need:
 - `curl`, to download the command;
 - two terminal windows.
 
-The commands are for a macOS or Linux shell. On Windows, use the same commands in PowerShell, and write a
-`function` in place of the `alias` of step 4.
+The commands are for a macOS or Linux shell. On Windows, use PowerShell, with these differences:
+
+- Install the command as the [README](../../README.md#windows) shows, in place of step 1. Then make a directory for this
+  tutorial, and go into it.
+- Write `bacnet` in place of `java -jar bacnet.jar`, and do not make the `alias` of step 4.
+- Write a command that ends with `\` on one line, without the `\`.
 
 The simulator and the command talk on the loopback interface, `127.0.0.1`. No packet leaves your computer.
 

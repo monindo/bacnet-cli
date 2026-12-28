@@ -50,6 +50,11 @@ public final class DccCommand extends BaseCommand {
                     + "limit.")
     private Integer duration;
 
+    @Option(names = "--instance", paramLabel = "N",
+            description = "The instance of the device at the address DEVICE, 0 to 4194302: the command then asks the "
+                    + "device nothing before the request. A device whose communication is disabled needs it.")
+    private Integer instance;
+
     @Mixin
     private RemoteOptions remote;
 
@@ -90,7 +95,7 @@ public final class DccCommand extends BaseCommand {
             throw new CliException(ExitCode.USAGE, "--duration: must be 1 to 65535 minutes");
         }
         Session session = context.session();
-        DeviceIdentifier dev = new Devices(context).resolve(device, true, remote.remote()).device();
+        DeviceIdentifier dev = new Devices(context).resolveSilent(device, remote.remote(), instance).device();
         Optional<SecretReference> ref = Passwords.reference(context, device, dev);
         Map<String, Object> fields = new LinkedHashMap<>();
         fields.put("state", STATES.get(index));

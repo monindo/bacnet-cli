@@ -75,7 +75,11 @@ mcp:
   writable:
     - { device: ahu-1, object: av:10, priorities: [8] }
     - { device: ahu-1, object: bv:3, priorities: [8, 9] }
+    - { device: ahu-1, object: av:20 }
 ```
+
+   Leave `priorities` out for an object without a priority array, such as `av:20` here. `bacnet priority 1001 av:20`
+   shows whether an object has one.
 
 8. Start the server with `--allow-write`. Add `--validate-each-write` so that you confirm each write:
 

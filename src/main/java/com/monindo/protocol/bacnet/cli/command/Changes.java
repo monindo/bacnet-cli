@@ -11,7 +11,9 @@ import com.monindo.protocol.bacnet.cli.json.Json;
 import com.monindo.protocol.bacnet.cli.output.OutputFormat;
 import com.monindo.protocol.bacnet.cli.output.Values;
 import com.monindo.protocol.bacnet.cli.safety.Action;
+import com.monindo.protocol.bacnet.cli.safety.Announcement;
 import com.monindo.protocol.bacnet.cli.safety.Change;
+import com.monindo.protocol.bacnet.cli.safety.Request;
 import com.monindo.protocol.bacnet.cli.safety.SafetyGate;
 import com.monindo.protocol.bacnet.client.DiscoveredDevice;
 import java.util.ArrayList;
@@ -103,6 +105,25 @@ final class Changes {
         return m;
     }
 
+    private static Map<String, Object> json(Action a) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("device", a.device().instance());
+        m.put("address", a.address().map(SiteCache::address).orElse(null));
+        m.put("service", a.service());
+        m.put("object", a.object().map(Values::object).orElse(null));
+        m.put("request", a.fields());
+        return m;
+    }
+
+    private static Map<String, Object> json(Announcement n) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("device", null);
+        m.put("target", n.target());
+        m.put("service", n.service());
+        m.put("request", n.fields());
+        return m;
+    }
+
     /**
      * Writes the result of a plan of actions.
      *
@@ -113,19 +134,17 @@ final class Changes {
      * @param result what the gate did
      * @param extra more fields of the JSON document, after {@code changes}; can be empty
      */
-    static void writeActions(Context context, OutputFormat format, String schema, List<Action> plan,
+    static void writeActions(Context context, OutputFormat format, String schema, List<? extends Request> plan,
             SafetyGate.Result result, Map<String, Object> extra) {
         boolean dryRun = result == SafetyGate.Result.DRY_RUN;
         if (format == OutputFormat.JSON) {
             List<Object> list = new ArrayList<>();
-            for (Action a : plan) {
-                Map<String, Object> m = new LinkedHashMap<>();
-                m.put("device", a.device().instance());
-                m.put("address", a.address().map(SiteCache::address).orElse(null));
-                m.put("service", a.service());
-                m.put("object", a.object().map(Values::object).orElse(null));
-                m.put("request", a.fields());
-                list.add(m);
+            for (Request r : plan) {
+                list.add(switch (r) {
+                    case Change c -> json(c);
+                    case Action a -> json(a);
+                    case Announcement n -> json(n);
+                });
             }
             Map<String, Object> doc = new LinkedHashMap<>();
             doc.put("schema", schema);
@@ -136,7 +155,7 @@ final class Changes {
             context.println(Json.write(doc, true));
             return;
         }
-        for (Action a : plan) {
+        for (Request a : plan) {
             context.println((dryRun ? "dry run, not sent: " : "sent: ") + SafetyGate.describe(a));
         }
     }

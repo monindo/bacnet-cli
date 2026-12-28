@@ -10,14 +10,17 @@ import com.monindo.protocol.bacnet.cli.resolve.PropertyNames;
 import com.monindo.protocol.bacnet.cli.snapshot.Snapshot;
 import com.monindo.protocol.bacnet.server.LocalObject;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
 /**
- * Makes the objects of a simulated device from a snapshot: each analog, binary and multi-state object with the
- * properties that the server publishes. What it cannot keep becomes an issue line.
+ * Makes the objects of a simulated device from a snapshot: each analog, binary and multi-state object, each Schedule
+ * and Calendar, each Trend Log and Trend Log Multiple, and each object that exists for events, with the properties that
+ * the server publishes. What it cannot keep becomes an issue line.
  */
 public final class SnapshotObjects {
 
@@ -43,9 +46,10 @@ public final class SnapshotObjects {
      * The device to simulate.
      *
      * @param d the device of the snapshot
+     * @param alarms who gets the notifications of its alarms
      * @return the device, with its objects and its issues
      */
-    public static SimDevice device(Snapshot.Device d) {
+    public static SimDevice device(Snapshot.Device d, SimAlarms alarms) {
         ObjectIdentifier self = new ObjectIdentifier(ObjectType.DEVICE, d.instance());
         Optional<Snapshot.Item> device = d.object(self);
         Optional<String> name = device.flatMap(o -> text(o, PropertyIdentifier.OBJECT_NAME));
@@ -56,12 +60,19 @@ public final class SnapshotObjects {
         if (d.error().isPresent()) {
             issues.add("device " + d.instance() + ": the snapshot has no objects: " + Text.oneLine(d.error().get()));
         }
-        for (Snapshot.Item o : d.objects()) {
+        Set<ObjectIdentifier> present = new HashSet<>(Set.of(self));
+        Set<ObjectIdentifier> scheduled = SnapshotSchedules.targets(d);
+        List<Snapshot.Item> ordered = new ArrayList<>(d.objects());
+        ordered.sort(Comparator.comparing(o -> o.id().type().equals(ObjectType.EVENT_ENROLLMENT)));
+        for (Snapshot.Item o : ordered) {
             if (o.id().type().equals(ObjectType.DEVICE)) {
                 continue;
             }
             List<String> found = new ArrayList<>();
-            object(d.instance(), o, found).ifPresent(objects::add);
+            object(d.instance(), o, alarms, present, scheduled, found).ifPresent(x -> {
+                objects.add(x);
+                present.add(x.identifier());
+            });
             for (String issue : found) {
                 if (issues.size() < MAX_ISSUES) {
                     issues.add(issue);
@@ -76,9 +87,14 @@ public final class SnapshotObjects {
         return new SimDevice(d.instance(), name, description, SimSettings.SNAPSHOT_MODEL_NAME, objects, issues);
     }
 
-    private static Optional<LocalObject> object(int device, Snapshot.Item o, List<String> issues) {
+    private static Optional<LocalObject> object(int device, Snapshot.Item o, SimAlarms alarms,
+            Set<ObjectIdentifier> present, Set<ObjectIdentifier> scheduled, List<String> issues) {
         String at = "device " + device + " " + Values.object(o.id());
         ObjectType type = o.id().type();
+        if (SnapshotEvents.TYPES.contains(type) || SnapshotSchedules.TYPES.contains(type)
+                || SnapshotLogs.TYPES.contains(type)) {
+            return special(at, device, o, alarms, present, issues);
+        }
         if (!TYPES.contains(type)) {
             issues.add(at + ": the object type is not simulated");
             return Optional.empty();
@@ -121,14 +137,20 @@ public final class SnapshotObjects {
                 || type.equals(ObjectType.MULTI_STATE_VALUE);
         if (value && o.value(PropertyIdentifier.PRIORITY_ARRAY).isPresent()) {
             apply(issues, at, "priority-array", b::commandable);
+        } else if (value && scheduled.contains(o.id())) {
+            apply(issues, at, "present-value", b::writable); // a schedule of the device writes it
         }
         o.value(PropertyIdentifier.RELINQUISH_DEFAULT).ifPresent(v -> apply(issues, at, "relinquish-default",
                 () -> b.relinquishDefault(v)));
         o.value(PropertyIdentifier.PRESENT_VALUE).ifPresent(v -> apply(issues, at, "present-value",
                 () -> b.presentValue(v)));
+        boolean[] alarm = new boolean[1];
+        List<String> notes = new ArrayList<>();
+        apply(issues, at, "the alarm", () -> alarm[0] = SnapshotEvents.alarm(b, o, notes));
+        notes.forEach(n -> issues.add(at + ": " + n));
         List<String> left = new ArrayList<>();
         for (Map.Entry<String, BACnetValue> e : o.values().entrySet()) {
-            if (KEPT.contains(e.getKey())) {
+            if (KEPT.contains(e.getKey()) || alarm[0] && SnapshotEvents.keptOfAlarm(e.getKey())) {
                 continue;
             }
             PropertyIdentifier p = PropertyNames.parse(e.getKey());
@@ -143,6 +165,42 @@ public final class SnapshotObjects {
         }
         try {
             return Optional.of(b.build());
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            issues.add(at + ": refused: " + Text.oneLine(e.getMessage()));
+            return Optional.empty();
+        }
+    }
+
+    /** An object that exists for events, a Schedule, a Calendar or a log of values. */
+    private static Optional<LocalObject> special(String at, int device, Snapshot.Item o, SimAlarms alarms,
+            Set<ObjectIdentifier> present, List<String> issues) {
+        List<String> found = new ArrayList<>();
+        try {
+            if (o.id().type().equals(ObjectType.EVENT_ENROLLMENT)) {
+                Optional<String> reason = SnapshotEvents.notWatched(o, device, present);
+                if (reason.isPresent()) {
+                    issues.add(at + ": not simulated: " + reason.get());
+                    return Optional.empty();
+                }
+            }
+            String name = text(o, PropertyIdentifier.OBJECT_NAME).filter(n -> !n.isEmpty())
+                    .orElse(Values.object(o.id()));
+            boolean schedule = SnapshotSchedules.TYPES.contains(o.id().type());
+            boolean log = SnapshotLogs.TYPES.contains(o.id().type());
+            LocalObject.Builder b = schedule ? SnapshotSchedules.object(o, name, device, found)
+                    : log ? SnapshotLogs.object(o, name, device, found)
+                    : SnapshotEvents.object(o, name, alarms, found);
+            text(o, PropertyIdentifier.DESCRIPTION).ifPresent(b::description);
+            LocalObject built = b.build();
+            found.forEach(f -> issues.add(at + ": " + f));
+            List<String> left = o.values().keySet().stream().filter(k -> !KEPT.contains(k)
+                    && !(schedule ? SnapshotSchedules.PROPERTIES.contains(k)
+                    : log ? SnapshotLogs.PROPERTIES.contains(k) : SnapshotEvents.kept(k)))
+                    .toList();
+            if (!left.isEmpty()) {
+                issues.add(at + ": not simulated: " + Text.oneLine(String.join(", ", left)));
+            }
+            return Optional.of(built);
         } catch (IllegalArgumentException | IllegalStateException e) {
             issues.add(at + ": refused: " + Text.oneLine(e.getMessage()));
             return Optional.empty();

@@ -1,7 +1,9 @@
 package com.monindo.protocol.bacnet.cli;
 
+import com.monindo.protocol.bacnet.BACnetAddress;
 import com.monindo.protocol.bacnet.BACnetException;
 import com.monindo.protocol.bacnet.BACnetTransportException;
+import com.monindo.protocol.bacnet.DeviceIdentifier;
 import com.monindo.protocol.bacnet.SecureConnect;
 import com.monindo.protocol.bacnet.cli.config.Addresses;
 import com.monindo.protocol.bacnet.cli.config.Dirs;
@@ -36,6 +38,9 @@ import java.util.UUID;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.Lock;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -71,6 +76,7 @@ public final class Session implements AutoCloseable {
     private final List<Runnable> stopActions = new CopyOnWriteArrayList<>();
     private final Set<String> reportIds = new LinkedHashSet<>();
     private volatile boolean anomalyReports;
+    private final Consumer<DiagnosticEvent> listener = this::event;
 
     Session(Context context) {
         this.context = context;
@@ -97,7 +103,8 @@ public final class Session implements AutoCloseable {
         if (profile == null) {
             Profiles profiles = new Profiles(dirs);
             Optional<String> name = Optional.ofNullable(context.options().site())
-                    .or(() -> context.host().env(SITE_ENV)).or(profiles::defaultSite);
+                    .or(() -> context.host().sharedClient().isPresent() ? Optional.empty() // the owner chose the site
+                            : context.host().env(SITE_ENV).or(profiles::defaultSite));
             profile = name.map(profiles::load);
         }
         return profile;
@@ -358,6 +365,10 @@ public final class Session implements AutoCloseable {
         if (open != null) {
             return open;
         }
+        Optional<SharedClient> shared = context.host().sharedClient();
+        if (shared.isPresent()) {
+            return borrow(shared.get());
+        }
         BACnetNode n;
         try {
             n = nodeBuilder().build();
@@ -377,6 +388,45 @@ public final class Session implements AutoCloseable {
         }
         context.trace("client on " + describe(network()));
         return c;
+    }
+
+    /** The client of the process. The stop runs the stop actions only: the other commands go on with the client. */
+    private BACnetClient borrow(SharedClient shared) {
+        SharedClient.Lease lease;
+        try {
+            lease = shared.borrow(nodeBuilder(), listener);
+        } catch (BACnetTransportException e) {
+            throw new CliException(ExitCode.INTERNAL, "the socket cannot be opened: " + Text.oneLine(e.getMessage()));
+        } catch (IllegalStateException | IllegalArgumentException e) {
+            throw new CliException(ExitCode.USAGE, "the network settings do not agree: "
+                    + Text.oneLine(e.getMessage()));
+        }
+        node.set(lease.node());
+        client.set(lease.client());
+        unhook = context.host().onShutdown("bacnet-stop", this::runStopActions);
+        return lease.client();
+    }
+
+    /**
+     * Says that the run uses a device. When several commands share the client, it refuses a device instance that
+     * another command uses at another address.
+     *
+     * @param device the device
+     * @param address the address that the user gave, or empty when the network gives it for the instance
+     * @param forChange whether the run will change the device: the network is asked for its address again
+     * @throws CliException with {@link ExitCode#REFUSED} when another command uses the instance in another way
+     */
+    public void claim(DeviceIdentifier device, Optional<BACnetAddress> address, boolean forChange) {
+        Optional<SharedClient> shared = context.host().sharedClient();
+        if (shared.isPresent()) {
+            client();
+            shared.get().claim(this, device, address, forChange);
+        }
+    }
+
+    /** The lock to hold while the wildcard device instance names an address in the client. */
+    public Lock lookupLock() {
+        return context.host().sharedClient().map(SharedClient::lookup).orElseGet(ReentrantLock::new);
     }
 
     /**
@@ -538,6 +588,11 @@ public final class Session implements AutoCloseable {
 
     /** The shutdown hook: the actions of {@link #beforeStop} in order, then {@link #close()}. */
     private void stop() {
+        runStopActions();
+        close();
+    }
+
+    private void runStopActions() {
         for (Runnable a : stopActions) {
             try {
                 a.run();
@@ -545,7 +600,6 @@ public final class Session implements AutoCloseable {
                 context.note("warning: a stop action failed: " + Text.oneLine(String.valueOf(e.getMessage())));
             }
         }
-        close();
     }
 
     /** Closes the client and its node. Idempotent. */
@@ -553,6 +607,13 @@ public final class Session implements AutoCloseable {
     public void close() {
         unhook.run();
         unhook = () -> { };
+        Optional<SharedClient> shared = context.host().sharedClient();
+        if (shared.isPresent()) {
+            client.set(null);
+            node.set(null);
+            shared.get().release(this, listener);
+            return;
+        }
         BACnetClient c = client.getAndSet(null);
         if (c != null) {
             c.close();

@@ -14,19 +14,19 @@ import com.monindo.protocol.bacnet.cli.config.SiteProfile;
 import com.monindo.protocol.bacnet.cli.output.Text;
 import com.monindo.protocol.bacnet.cli.output.Values;
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * The safety rules of a command that changes a device, in this order: the read-only lock, the plan with the values
  * before, the gate of the agents (only for a host of an agent: {@link AgentGate}), the dry run, the confirmation, the
  * send, and one line in the audit trail for each request. A request is a write of a property ({@link Change}) or
- * another service ({@link Action}). Not thread-safe.
+ * another service ({@link Action}, {@link Announcement}). Not thread-safe.
  */
 public final class SafetyGate {
 
@@ -57,6 +57,8 @@ public final class SafetyGate {
 
     private final Context context;
     private final String command;
+    /** What the devices accepted, for the message when the audit trail fails; a stop action can send too. */
+    private final List<String> sent = new CopyOnWriteArrayList<>();
 
     /**
      * The gate of one command.
@@ -136,7 +138,7 @@ public final class SafetyGate {
             return Result.DRY_RUN;
         }
         for (R c : plan) {
-            send(c, plan, sender);
+            send(c, sender);
         }
         return Result.SENT;
     }
@@ -162,26 +164,28 @@ public final class SafetyGate {
     }
 
     /**
-     * Sends one request of a confirmed plan, and writes its audit line.
+     * Sends one request of a confirmed plan, or one that takes a request of the plan back, and writes its audit line.
      *
      * @param <R> the kind of request
      * @param request the request
-     * @param plan the plan that {@link #confirmPlan} confirmed, for the message when the audit trail fails
      * @param sender how to send it
      * @throws CliException with {@link ExitCode#INTERNAL} when the audit trail cannot be written
      * @throws BACnetException the failure of the request; its audit line is written
      * @throws InterruptedException if the thread is interrupted
      */
-    public <R extends Request> void send(R request, List<? extends Request> plan, Sender<R> sender)
-            throws BACnetException, InterruptedException {
+    public <R extends Request> void send(R request, Sender<R> sender) throws BACnetException, InterruptedException {
         AuditTrail audit = context.session().audit();
         try {
             sender.send(request);
         } catch (BACnetException e) {
-            record(audit, request, failure(e), plan, true);
+            record(audit, request, failure(e));
+            throw e;
+        } catch (InterruptedException e) {
+            record(audit, request, "interrupted"); // the device can have taken it
             throw e;
         }
-        record(audit, request, "ok", plan, false);
+        sent.add(describe(request));
+        record(audit, request, "ok");
     }
 
     private void confirm(List<? extends Request> plan) {
@@ -191,7 +195,7 @@ public final class SafetyGate {
         }
         String question = (plan.size() == 1 ? describe(plan.get(0))
                 : plan.size() + " changes, the first: " + describe(plan.get(0))) + ". Send?";
-        Optional<Boolean> answer = context.host().confirmer().ask(question);
+        Optional<Boolean> answer = context.host().confirmer().confirm(plan, question);
         if (answer.isEmpty() && agent) {
             throw new CliException(ExitCode.REFUSED, "refused: nobody confirmed the change. Nothing was sent.");
         }
@@ -214,8 +218,44 @@ public final class SafetyGate {
         return switch (r) {
             case Action a -> Text.oneLine(a.summary() + " on device " + a.device().instance()
                     + a.address().map(x -> " (" + x + ")").orElse(""));
+            case Announcement n -> Text.oneLine(n.summary());
             case Change c -> describe(c);
         };
+    }
+
+    /**
+     * A request as data, for a program that shows a plan: what it does, on which device, and the values before and
+     * after. Two requests with the same data do the same.
+     *
+     * @param r the request
+     * @return the fields, in order, for {@code Json}
+     */
+    public static Map<String, Object> data(Request r) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("text", describe(r));
+        m.put("address", r.address().map(SiteCache::address).orElse(null));
+        switch (r) {
+            case Change c -> {
+                m.put("device", c.device().instance());
+                m.put("target", target(c));
+                m.put("priority", c.priority().map(Priority::level).orElse(null));
+                m.put("before", c.before().map(Values::json).orElse(null));
+                m.put("after", Values.json(c.value()));
+            }
+            case Action a -> {
+                m.put("device", a.device().instance());
+                m.put("target", a.object().map(Values::object).orElse(null));
+                m.put("service", a.service());
+                m.put("fields", a.fields());
+            }
+            case Announcement n -> {
+                m.put("device", null);
+                m.put("target", n.target());
+                m.put("service", n.service());
+                m.put("fields", n.fields());
+            }
+        }
+        return m;
     }
 
     private static String describe(Change c) {
@@ -233,12 +273,16 @@ public final class SafetyGate {
                 + (c.property().arrayIndex().isPresent() ? "[" + c.property().arrayIndex().getAsLong() + "]" : "");
     }
 
-    private void record(AuditTrail audit, Request r, String result, List<? extends Request> plan, boolean failed) {
+    private void record(AuditTrail audit, Request r, String result) {
         Map<String, Object> line = new LinkedHashMap<>();
         line.put("via", context.host().requester().orElse("cli"));
         line.put("command", command);
         line.put("site", context.session().profile().map(p -> (Object) p.name()).orElse(null));
-        line.put("device", r.device().instance());
+        line.put("device", switch (r) {
+            case Change c -> (Object) c.device().instance();
+            case Action a -> (Object) a.device().instance();
+            case Announcement n -> null;
+        });
         line.put("address", r.address().map(SiteCache::address).orElse(null));
         if (r instanceof Change c) {
             line.put("object", Values.object(c.object()));
@@ -248,25 +292,22 @@ public final class SafetyGate {
             line.put("before", c.before().map(Values::json).orElse(null));
             line.put("sent", Values.json(c.value()));
         } else {
-            Action a = (Action) r;
-            line.put("object", a.object().map(Values::object).orElse(null));
+            line.put("object", r instanceof Action a ? a.object().map(Values::object).orElse(null) : null);
             line.put("property", null);
             line.put("index", null);
             line.put("priority", null);
             line.put("before", null);
             line.put("sent", null);
-            line.put("service", a.service());
-            line.put("request", a.fields());
+            line.put("service", r instanceof Action a ? a.service() : ((Announcement) r).service());
+            line.put("request", r instanceof Action a ? a.fields() : ((Announcement) r).fields());
+            if (r instanceof Announcement n) {
+                line.put("target", n.target());
+            }
         }
         line.put("result", result);
         try {
             audit.record(line);
         } catch (IOException e) {
-            int index = plan.indexOf(r);
-            List<String> sent = new ArrayList<>();
-            for (Request done : plan.subList(0, failed ? index : index + 1)) {
-                sent.add(describe(done));
-            }
             throw new CliException(ExitCode.INTERNAL, "the audit trail " + audit.file() + " cannot be written: "
                     + Text.oneLine(e.getMessage()) + ". Sent before the stop: "
                     + (sent.isEmpty() ? "nothing" : String.join("; ", sent)) + ".");

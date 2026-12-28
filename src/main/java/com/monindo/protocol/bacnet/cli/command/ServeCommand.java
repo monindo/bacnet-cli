@@ -17,6 +17,7 @@ import com.monindo.protocol.bacnet.cli.output.Text;
 import com.monindo.protocol.bacnet.cli.output.Values;
 import com.monindo.protocol.bacnet.cli.serve.ConfigWatch;
 import com.monindo.protocol.bacnet.cli.serve.HubAbsentException;
+import com.monindo.protocol.bacnet.cli.serve.EventSpec;
 import com.monindo.protocol.bacnet.cli.serve.Serve;
 import com.monindo.protocol.bacnet.cli.serve.ServeCheck;
 import com.monindo.protocol.bacnet.cli.serve.ServeConfig;
@@ -27,6 +28,7 @@ import java.net.InetSocketAddress;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -197,7 +199,11 @@ public final class ServeCommand extends BaseCommand {
         ConfigWatch watcher = null;
         LinkedBlockingQueue<String> reloads = new LinkedBlockingQueue<>(1);
         Thread reloader = null;
-        Runnable unhook = context.host().onShutdown("bacnet-serve-stop", serve::close);
+        CountDownLatch stop = new CountDownLatch(1);
+        Runnable unhook = context.host().onShutdown("bacnet-serve-stop", () -> {
+            serve.close();
+            stop.countDown();
+        });
         try {
             if (metricsAddress != null) {
                 try {
@@ -219,11 +225,10 @@ public final class ServeCommand extends BaseCommand {
             }
             context.println("reload: " + (watch ? "when the file changes" + (hup ? ", or on SIGHUP" : "")
                     : hup ? "on SIGHUP" : "off"));
-            CountDownLatch never = new CountDownLatch(1);
             context.println("running: stop with Ctrl+C");
             if (duration == null) {
-                never.await();
-            } else if (!never.await(remaining(begin), TimeUnit.NANOSECONDS)) {
+                stop.await();
+            } else if (!stop.await(remaining(begin), TimeUnit.NANOSECONDS)) {
                 context.trace("the duration of " + Durations.format(duration) + " is over");
             }
         } finally {
@@ -288,7 +293,15 @@ public final class ServeCommand extends BaseCommand {
         return Values.plain(v);
     }
 
+    private static Map<String, Object> access(List<InetAddress> from, boolean secureConnect) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("allowFrom", from.stream().map(InetAddress::getHostAddress).toList());
+        m.put("allowSecureConnect", secureConnect);
+        return m;
+    }
+
     private int check(ServeConfig config, boolean secure, OutputFormat format) throws InterruptedException {
+        Serve.password(config, context.host().environment()).ifPresent(p -> Arrays.fill(p, '\0'));
         List<ServeCheck.Row> rows = ServeCheck.run(config, context.host().environment());
         boolean faults = rows.stream().anyMatch(ServeCheck.Row::fault);
         if (format == OutputFormat.JSON) {
@@ -314,11 +327,33 @@ public final class ServeCommand extends BaseCommand {
                 m.put("writable", d.objects().stream().filter(ServeConfig.Point::writable).count());
                 m.put("onWrite", d.objects().stream().filter(p -> p.onWrite().isPresent()).count());
                 m.put("trendLogs", d.objects().stream().filter(ServeConfig.Point::trendLog).count());
+                long alarms = d.objects().stream().filter(p -> p.event().orElse(null) instanceof EventSpec.Alarm)
+                        .count();
+                m.put("alarms", alarms);
+                m.put("files", d.objects().stream().filter(ServeConfig.Point::file).count());
+                m.put("eventObjects", d.objects().stream().filter(p -> p.event().isPresent()).count() - alarms);
+                m.put("timeRecipients", d.timeMaster().map(t -> t.recipients().size() + t.utcRecipients().size())
+                        .orElse(0));
                 devices.add(m);
             }
             doc.put("devices", devices);
             doc.put("allowWriteFrom", config.allowFrom().stream().map(InetAddress::getHostAddress).toList());
             doc.put("allowWriteSecureConnect", config.allowSecureConnect());
+            ServeConfig.AlarmAccess access = config.alarms();
+            Map<String, Object> alarmAccess = new LinkedHashMap<>();
+            alarmAccess.put("acknowledgeFrom", access.acknowledgeFrom().stream().map(InetAddress::getHostAddress)
+                    .toList());
+            alarmAccess.put("acknowledgeSecureConnect", access.acknowledgeSecureConnect());
+            alarmAccess.put("recipientsFrom", access.recipientsFrom().stream().map(InetAddress::getHostAddress)
+                    .toList());
+            alarmAccess.put("recipientsSecureConnect", access.recipientsSecureConnect());
+            doc.put("alarmAccess", alarmAccess);
+            Map<String, Object> management = access(config.management().from(), config.management().secureConnect());
+            management.put("maxObjects", config.management().maxObjects());
+            doc.put("objectManagement", management);
+            Map<String, Object> control = access(config.control().from(), config.control().secureConnect());
+            control.put("password", config.control().password().isPresent());
+            doc.put("deviceControl", control);
             List<Object> sources = new ArrayList<>();
             for (ServeCheck.Row r : rows) {
                 Map<String, Object> m = new LinkedHashMap<>();

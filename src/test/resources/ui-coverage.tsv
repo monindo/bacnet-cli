@@ -1,0 +1,629 @@
+command	item	kind	view	control or reason
+(global)	--output	exception		the page reads JSON; each view offers the files that the command can write
+(global)	--site	control	Settings / This session	shown; set at the start of ui
+(global)	--bind	control	Settings / This session	shown; set at the start of ui. Own fields in sim, bbmd run
+(global)	--port	control	Settings / This session	shown; set at the start of ui. Own fields in sim, bbmd run
+(global)	--broadcast	control	Settings / This session	shown; set at the start of ui. Own fields in sim, bbmd run
+(global)	--bbmd	control	Settings / This session	shown; set at the start of ui
+(global)	--ttl	control	Settings / This session	shown; set at the start of ui
+(global)	--sc-profile	control	Settings / This session	shown; set at the start of ui
+(global)	--timeout	control	Settings / This session	session settings
+(global)	--retries	control	Settings / This session	session settings
+(global)	--yes	exception		the page always asks
+(global)	--dry-run	control	all changes	the plan step: nothing is sent before the confirmation
+(global)	--read-only	control	all	lock shown; set at the start of ui only
+(global)	--refresh	control	Settings / This session	session settings
+(global)	--anomaly-reports	control	Settings / This session	session settings
+(global)	--verbose	control	Settings / This session	"Write each request in the notes of the task" switch
+(global)	--quiet	exception		the page shows the notes under each result
+(global)	--help	exception		the reference view replaces it
+(global)	--version	exception		the About view shows the versions
+ack		control	Device / Alarms; Alarms / Active	task of the view
+ack	DEVICE	control	Device / Alarms; Alarms / Active	the open device, or a field
+ack	OBJECT	control	Device / Alarms; Alarms / Active	field
+ack	TRANSITION	control	Device / Alarms; Alarms / Active	list
+ack	--help	exception		the reference view replaces it
+ack	--state	control	Device / Alarms; Alarms / Active	field
+ack	--source	control	Device / Alarms; Alarms / Active	field
+ack	--process-id	control	Device / Alarms; Alarms / Active	number field
+ack	--network	control	Device / Alarms; Alarms / Active	number field
+ack	--mac	control	Device / Alarms; Alarms / Active	field
+alarms		control	Device / Alarms; Alarms / Active; Device / Overview	task of the view
+alarms	DEVICE	control	Device / Alarms; Alarms / Active; Device / Overview	the open device, or a field
+alarms	--help	exception		the reference view replaces it
+alarms	--all	control	Device / Alarms; Alarms / Active; Device / Overview	check box
+alarms	--wait	control	Device / Alarms; Alarms / Active; Device / Overview	duration field
+audit		control	see its subcommands	task of the view
+audit	--help	exception		the reference view replaces it
+audit health		control	Checks / Health; Device / Checks	task of the view
+audit health	DEVICE	control	Checks / Health; Device / Checks	field with one item on each line
+audit health	--help	exception		the reference view replaces it
+audit health	--all	control	Checks / Health; Device / Checks	check box
+audit health	--wait	control	Checks / Health; Device / Checks	duration field
+audit health	--slow	control	Checks / Health; Device / Checks	duration field
+audit health	--drift	control	Checks / Health; Device / Checks	duration field
+audit log		control	Changes / Record	task of the view
+audit log	--help	exception		the reference view replaces it
+audit log	--session	control	Changes / Record	field
+audit log	--last	control	Changes / Record	number field
+audit log	--all-files	control	Changes / Record	check box
+audit overrides		control	Checks / Overrides; Device / Checks	task of the view
+audit overrides	DEVICE	control	Checks / Overrides; Device / Checks	the open device, or a field
+audit overrides	--help	exception		the reference view replaces it
+audit overrides	--all	control	Checks / Overrides; Device / Checks	check box
+audit overrides	--wait	control	Checks / Overrides; Device / Checks	duration field
+audit overrides	--priorities	control	Checks / Overrides; Device / Checks	field with one item on each line
+audit overrides	--max-objects	control	Checks / Overrides; Device / Checks	number field
+audit-notify		control	Changes / Audit logs of devices	task of the view
+audit-notify	DEVICE	control	Changes / Audit logs of devices	field
+audit-notify	--help	exception		the reference view replaces it
+audit-notify	--operation	control	Changes / Audit logs of devices	field
+audit-notify	--source	control	Changes / Audit logs of devices	number field
+audit-notify	--target	control	Changes / Audit logs of devices	number field
+audit-notify	--object	control	Changes / Audit logs of devices	field
+audit-notify	--property	control	Changes / Audit logs of devices	field
+audit-notify	--priority	control	Changes / Audit logs of devices	number field
+audit-notify	--value	control	Changes / Audit logs of devices	field
+audit-notify	--error	control	Changes / Audit logs of devices	field
+audit-notify	--comment	control	Changes / Audit logs of devices	field
+audit-notify	--user	control	Changes / Audit logs of devices	number field
+audit-notify	--role	control	Changes / Audit logs of devices	number field
+audit-notify	--unconfirmed	control	Changes / Audit logs of devices	check box
+audit-notify	--network	control	Changes / Audit logs of devices	number field
+audit-notify	--mac	control	Changes / Audit logs of devices	field
+audit-query		control	Changes / Audit logs of devices	task of the view
+audit-query	DEVICE	control	Changes / Audit logs of devices	field
+audit-query	AUDIT-LOG	control	Changes / Audit logs of devices	field
+audit-query	--help	exception		the reference view replaces it
+audit-query	--target	control	Changes / Audit logs of devices	number field
+audit-query	--source	control	Changes / Audit logs of devices	number field
+audit-query	--object	control	Changes / Audit logs of devices	field
+audit-query	--property	control	Changes / Audit logs of devices	field
+audit-query	--priority	control	Changes / Audit logs of devices	number field
+audit-query	--operation	control	Changes / Audit logs of devices	field
+audit-query	--result	control	Changes / Audit logs of devices	list
+audit-query	--from-sequence	control	Changes / Audit logs of devices	number field
+audit-query	--limit	control	Changes / Audit logs of devices	number field
+audit-query	--network	control	Changes / Audit logs of devices	number field
+audit-query	--mac	control	Changes / Audit logs of devices	field
+auth-token		control	Network / Authorization	task of the view
+auth-token	DEVICE	control	Network / Authorization	field
+auth-token	--help	exception		the reference view replaces it
+auth-token	--client	control	Network / Authorization	number field
+auth-token	--audience	control	Network / Authorization	field with one item on each line
+auth-token	--scope-bit	control	Network / Authorization	field with one item on each line
+auth-token	--extended-scope	control	Network / Authorization	field with one item on each line
+auth-token	--verify-with	control	Network / Authorization	choice of a file, or an upload
+auth-token	--verify-from	control	Network / Authorization	field
+auth-token	--out	control	Network / Authorization	name of a file that stays on this computer
+auth-token	--network	control	Network / Authorization	number field
+auth-token	--mac	control	Network / Authorization	field
+backup		control	Device / Maintenance	task of the view
+backup	DEVICE	control	Device / Maintenance	the open device, or a field
+backup	--help	exception		the reference view replaces it
+backup	--dir	control	Device / Maintenance	always given; the files are downloads
+backup	--force	exception		each result goes to a new private directory: nothing to replace
+backup	--max-size	control	Device / Maintenance	number field
+backup	--network	control	Device / Maintenance	number field
+backup	--mac	control	Device / Maintenance	field
+bbmd		control	see its subcommands	task of the view
+bbmd	--help	exception		the reference view replaces it
+bbmd add		control	Network / Broadcast tables	task of the view
+bbmd add	ADDRESS[:PORT]	control	Network / Broadcast tables	field
+bbmd add	PEER[:PORT][/MASK]	control	Network / Broadcast tables	field with one item on each line
+bbmd add	--help	exception		the reference view replaces it
+bbmd remove		control	Network / Broadcast tables	task of the view
+bbmd remove	ADDRESS[:PORT]	control	Network / Broadcast tables	field
+bbmd remove	PEER[:PORT][/MASK]	control	Network / Broadcast tables	field with one item on each line
+bbmd remove	--help	exception		the reference view replaces it
+bbmd run		control	Simulate / BBMD	task of the view
+bbmd run	--help	exception		the reference view replaces it
+bbmd run	--peer	control	Simulate / BBMD	field with one item on each line
+bbmd run	--foreign-devices	control	Simulate / BBMD	number field
+bbmd run	--allow-foreign	control	Simulate / BBMD	field with one item on each line
+bbmd run	--max-broadcasts	control	Simulate / BBMD	number field
+bbmd run	--duration	control	Simulate / BBMD	duration field
+bbmd set		control	Network / Broadcast tables	task of the view
+bbmd set	ADDRESS[:PORT]	control	Network / Broadcast tables	field
+bbmd set	PEER[:PORT][/MASK]	control	Network / Broadcast tables	field with one item on each line
+bbmd set	--help	exception		the reference view replaces it
+bbmd show		control	Network / Broadcast tables	task of the view
+bbmd show	ADDRESS[:PORT]	control	Network / Broadcast tables	field
+bbmd show	--help	exception		the reference view replaces it
+bbmd unregister		control	Network / Broadcast tables	task of the view
+bbmd unregister	ADDRESS[:PORT]	control	Network / Broadcast tables	field
+bbmd unregister	DEVICE-ADDRESS[:PORT]	control	Network / Broadcast tables	field
+bbmd unregister	--help	exception		the reference view replaces it
+checkout		control	Checks / Checkout plan	task of the view
+checkout	PLAN	control	Checks / Checkout plan	choice of a file, or an upload
+checkout	--help	exception		the reference view replaces it
+checkout	--report	control	Checks / Checkout plan	always given; the report is a download
+checkout	--junit	control	Checks / Checkout plan	always given; the report is a download
+checkout	--force	exception		each result goes to a new private directory: nothing to replace
+completion		control	Settings / Command line	task of the view
+completion	SHELL	control	Settings / Command line	list
+completion	--help	exception		the reference view replaces it
+create		control	Device / Points	task of the view
+create	DEVICE	control	Device / Points	the open device, or a field
+create	TYPE	control	Device / Points	field
+create	--help	exception		the reference view replaces it
+create	--instance	control	Device / Points	number field
+create	--name	control	Device / Points	field
+create	--props	control	Device / Points	choice of a file, or an upload
+create	--network	control	Device / Points	number field
+create	--mac	control	Device / Points	field
+dcc		control	Device / Maintenance	task of the view
+dcc	DEVICE	control	Device / Maintenance	the open device, or a field
+dcc	STATE	control	Device / Maintenance	list
+dcc	--help	exception		the reference view replaces it
+dcc	--duration	control	Device / Maintenance	number field
+dcc	--instance	control	Device / Maintenance	number field
+dcc	--network	control	Device / Maintenance	number field
+dcc	--mac	control	Device / Maintenance	field
+delete		control	Device / Points	task of the view
+delete	DEVICE	control	Device / Points	the open device, or a field
+delete	OBJECT	control	Device / Points	field
+delete	--help	exception		the reference view replaces it
+delete	--network	control	Device / Points	number field
+delete	--mac	control	Device / Points	field
+describe		control	Settings / Command line	task of the view
+describe	--help	exception		the reference view replaces it
+describe	--page	control	Settings / Command line	list
+diff		control	Compare / Snapshots	task of the view
+diff	BEFORE	control	Compare / Snapshots	choice of a file, or an upload
+diff	AFTER	control	Compare / Snapshots	choice of a file, or an upload
+diff	--help	exception		the reference view replaces it
+diff	--live	control	Compare / Snapshots	check box
+diff	--ignore	control	Compare / Snapshots	field with one item on each line
+discover		control	Site / Devices	task of the view
+discover	LOW-HIGH	control	Site / Devices	field
+discover	--help	exception		the reference view replaces it
+discover	--network	control	Site / Devices	number field
+discover	--deep	control	Site / Devices	check box
+discover	--max	control	Site / Devices	number field
+discover	--wait	control	Site / Devices	duration field
+doctor		control	Checks / This network	task of the view
+doctor	--help	exception		the reference view replaces it
+doctor	--wait	control	Checks / This network	duration field
+ede		control	see its subcommands	task of the view
+ede	--help	exception		the reference view replaces it
+ede check		control	Compare / EDE files	task of the view
+ede check	DIR	control	Compare / EDE files	choice of files, or an upload
+ede check	PREFIX	control	Compare / EDE files	field
+ede check	--help	exception		the reference view replaces it
+ede check	--charset	control	Compare / EDE files	field
+ede check	--strict	control	Compare / EDE files	check box
+ede diff		control	Compare / EDE files	task of the view
+ede diff	SET-A	control	Compare / EDE files	choice of files, or an upload
+ede diff	SET-B	control	Compare / EDE files	choice of files, or an upload
+ede diff	--help	exception		the reference view replaces it
+ede diff	--charset	control	Compare / EDE files	field
+ede export		control	Compare / EDE files	task of the view
+ede export	DEVICE	control	Compare / EDE files	field with one item on each line
+ede export	--help	exception		the reference view replaces it
+ede export	--all	control	Compare / EDE files	check box
+ede export	--wait	control	Compare / EDE files	duration field
+ede export	--dir	control	Compare / EDE files	always given; the files are downloads
+ede export	--prefix	control	Compare / EDE files	field
+ede export	--max-points	control	Compare / EDE files	number field
+ede export	--force	exception		each result goes to a new private directory: nothing to replace
+enrollments		control	Device / Alarms	task of the view
+enrollments	DEVICE	control	Device / Alarms	the open device, or a field
+enrollments	--help	exception		the reference view replaces it
+enrollments	--acknowledgment	control	Device / Alarms	list
+enrollments	--class	control	Device / Alarms	number field
+enrollments	--network	control	Device / Alarms	number field
+enrollments	--mac	control	Device / Alarms	field
+epics		control	Device / Maintenance	task of the view
+epics	DEVICE	control	Device / Maintenance	the open device, or a field
+epics	--help	exception		the reference view replaces it
+epics	--file	control	Device / Maintenance	always given; the file is a download
+epics	--force	exception		each result goes to a new private directory: nothing to replace
+epics	--network	control	Device / Maintenance	number field
+epics	--mac	control	Device / Maintenance	field
+event-log		control	Device / Alarms	task of the view
+event-log	DEVICE	control	Device / Alarms	the open device, or a field
+event-log	EVENT-LOG	control	Device / Alarms	field
+event-log	--help	exception		the reference view replaces it
+event-log	--from	control	Device / Alarms	field
+event-log	--to	control	Device / Alarms	field
+event-log	--last	control	Device / Alarms	number field
+event-log	--limit	control	Device / Alarms	number field
+event-log	--network	control	Device / Alarms	number field
+event-log	--mac	control	Device / Alarms	field
+file		control	see its subcommands	task of the view
+file	--help	exception		the reference view replaces it
+file get		control	Device / Maintenance	task of the view
+file get	DEVICE	control	Device / Maintenance	the open device, or a field
+file get	FILE-OBJECT	control	Device / Maintenance	field
+file get	PATH	control	Device / Maintenance	always given; the file is a download
+file get	--help	exception		the reference view replaces it
+file get	--force	exception		each result goes to a new private directory: nothing to replace
+file get	--max-size	control	Device / Maintenance	number field
+file get	--network	control	Device / Maintenance	number field
+file get	--mac	control	Device / Maintenance	field
+file put		control	Device / Maintenance	task of the view
+file put	DEVICE	control	Device / Maintenance	the open device, or a field
+file put	FILE-OBJECT	control	Device / Maintenance	field
+file put	PATH	control	Device / Maintenance	choice of a file, or an upload
+file put	--help	exception		the reference view replaces it
+file put	--max-size	control	Device / Maintenance	number field
+file put	--network	control	Device / Maintenance	number field
+file put	--mac	control	Device / Maintenance	field
+life-safety		control	Device / Alarms	task of the view
+life-safety	DEVICE	control	Device / Alarms	field
+life-safety	OPERATION	control	Device / Alarms	field
+life-safety	OBJECT	control	Device / Alarms	field
+life-safety	--help	exception		the reference view replaces it
+life-safety	--source	control	Device / Alarms	field
+life-safety	--process-id	control	Device / Alarms	number field
+life-safety	--network	control	Device / Alarms	number field
+life-safety	--mac	control	Device / Alarms	field
+listen		control	Alarms / As they come	task of the view
+listen	--help	exception		the reference view replaces it
+listen	--duration	control	Alarms / As they come	duration field
+listen	--count	control	Alarms / As they come	number field
+listen	--device	control	Alarms / As they come	field
+listen	--messages	control	Alarms / As they come	check box
+listen	--network	control	Alarms / As they come	number field
+listen	--mac	control	Alarms / As they come	field
+mcp		control	Settings / AI agents	the command to give to an agent; the page does not run it: it speaks on standard input and output
+mcp	--help	exception		the reference view replaces it
+mcp	--allow-write	control	Settings / AI agents	switch: The agent may write
+mcp	--validate-each-write	control	Settings / AI agents	switch: A person confirms each write
+objects		control	Device / Points	task of the view
+objects	DEVICE	control	Device / Points	the open device, or a field
+objects	--help	exception		the reference view replaces it
+objects	--type	control	Device / Points	field
+objects	--max	control	Device / Points	number field
+objects	--values	control	Device / Points	check box
+objects	--network	control	Device / Points	number field
+objects	--mac	control	Device / Points	field
+ping		control	Device / Overview	task of the view
+ping	DEVICE	control	Device / Overview	field
+ping	--help	exception		the reference view replaces it
+ping	--count	control	Device / Overview	number field
+ping	--interval	control	Device / Overview	duration field
+ping	--network	control	Device / Overview	number field
+ping	--mac	control	Device / Overview	field
+priority		control	Device / Points	task of the view
+priority	DEVICE	control	Device / Points	the open device, or a field
+priority	OBJECT	control	Device / Points	field
+priority	--help	exception		the reference view replaces it
+priority	--network	control	Device / Points	number field
+priority	--mac	control	Device / Points	field
+private-transfer		control	Device / Maintenance	task of the view
+private-transfer	DEVICE	control	Device / Maintenance	field
+private-transfer	VENDOR	control	Device / Maintenance	field
+private-transfer	SERVICE	control	Device / Maintenance	field
+private-transfer	--help	exception		the reference view replaces it
+private-transfer	--params	control	Device / Maintenance	field
+private-transfer	--unconfirmed	control	Device / Maintenance	check box
+private-transfer	--network	control	Device / Maintenance	number field
+private-transfer	--mac	control	Device / Maintenance	field
+probe		control	Device / Checks	task of the view
+probe	DEVICE	control	Device / Checks	field
+probe	--help	exception		the reference view replaces it
+probe	--max-objects	control	Device / Checks	number field
+probe	--wait	control	Device / Checks	duration field
+probe	--no-cov	control	Device / Checks	check box
+probe	--file	control	Device / Checks	the command names the report; it is a download
+probe	--force	exception		each result goes to a new private directory: nothing to replace
+probe-write		control	Device / Checks	task of the view
+probe-write	DEVICE	control	Device / Checks	field
+probe-write	--help	exception		the reference view replaces it
+probe-write	--object	control	Device / Checks	field with one item on each line
+probe-write	--priority	control	Device / Checks	number field
+probe-write	--allow-objects	control	Device / Checks	check box
+probe-write	--allow-file	control	Device / Checks	check box
+probe-write	--acknowledge	control	Device / Checks	field
+probe-write	--time-sync	control	Device / Checks	check box
+probe-write	--communication-control	control	Device / Checks	check box
+probe-write	--backup	control	Device / Checks	check box
+probe-write	--restore	control	Device / Checks	check box
+probe-write	--restart	control	Device / Checks	check box
+probe-write	--file	control	Device / Checks	the command names the report; it is a download
+probe-write	--force	exception		each result goes to a new private directory: nothing to replace
+props		control	Device / Points; Device / Overview	task of the view
+props	DEVICE	control	Device / Points; Device / Overview	the open device, or a field
+props	OBJECT	control	Device / Points; Device / Overview	field
+props	--help	exception		the reference view replaces it
+props	--network	control	Device / Points; Device / Overview	number field
+props	--mac	control	Device / Points; Device / Overview	field
+read		control	Device / Points	task of the view
+read	DEVICE	control	Device / Points	the open device, or a field
+read	OBJECT	control	Device / Points	field
+read	PROPERTY	control	Device / Points	field with one item on each line
+read	--help	exception		the reference view replaces it
+read	--index	control	Device / Points	number field
+read	--points	control	Device / Points	choice of a file, or an upload
+read	--network	control	Device / Points	number field
+read	--mac	control	Device / Points	field
+recipients		control	see its subcommands	task of the view
+recipients	--help	exception		the reference view replaces it
+recipients add		control	Device / Alarms	task of the view
+recipients add	DEVICE	control	Device / Alarms	field
+recipients add	OBJECT	control	Device / Alarms	field
+recipients add	RECIPIENT	control	Device / Alarms	field
+recipients add	--help	exception		the reference view replaces it
+recipients add	--process-id	control	Device / Alarms	number field
+recipients add	--confirmed	control	Device / Alarms	check box
+recipients add	--transitions	control	Device / Alarms	field with one item on each line
+recipients add	--days	control	Device / Alarms	field with one item on each line
+recipients add	--from	control	Device / Alarms	field
+recipients add	--to	control	Device / Alarms	field
+recipients add	--network	control	Device / Alarms	number field
+recipients add	--mac	control	Device / Alarms	field
+recipients remove		control	Device / Alarms	task of the view
+recipients remove	DEVICE	control	Device / Alarms	field
+recipients remove	OBJECT	control	Device / Alarms	field
+recipients remove	RECIPIENT	control	Device / Alarms	field
+recipients remove	--help	exception		the reference view replaces it
+recipients remove	--process-id	control	Device / Alarms	number field
+recipients remove	--network	control	Device / Alarms	number field
+recipients remove	--mac	control	Device / Alarms	field
+recipients show		control	Device / Alarms	task of the view
+recipients show	DEVICE	control	Device / Alarms	field
+recipients show	OBJECT	control	Device / Alarms	field
+recipients show	--help	exception		the reference view replaces it
+recipients show	--network	control	Device / Alarms	number field
+recipients show	--mac	control	Device / Alarms	field
+recipients subscribe		control	Device / Alarms	task of the view
+recipients subscribe	DEVICE	control	Device / Alarms	field
+recipients subscribe	FORWARDER	control	Device / Alarms	field
+recipients subscribe	RECIPIENT	control	Device / Alarms	field
+recipients subscribe	--help	exception		the reference view replaces it
+recipients subscribe	--for	control	Device / Alarms	duration field
+recipients subscribe	--process-id	control	Device / Alarms	number field
+recipients subscribe	--confirmed	control	Device / Alarms	check box
+recipients subscribe	--network	control	Device / Alarms	number field
+recipients subscribe	--mac	control	Device / Alarms	field
+recipients unsubscribe		control	Device / Alarms	task of the view
+recipients unsubscribe	DEVICE	control	Device / Alarms	field
+recipients unsubscribe	FORWARDER	control	Device / Alarms	field
+recipients unsubscribe	RECIPIENT	control	Device / Alarms	field
+recipients unsubscribe	--help	exception		the reference view replaces it
+recipients unsubscribe	--process-id	control	Device / Alarms	number field
+recipients unsubscribe	--network	control	Device / Alarms	number field
+recipients unsubscribe	--mac	control	Device / Alarms	field
+reinit		control	Device / Maintenance	task of the view
+reinit	DEVICE	control	Device / Maintenance	the open device, or a field
+reinit	STATE	control	Device / Maintenance	list
+reinit	--help	exception		the reference view replaces it
+reinit	--instance	control	Device / Maintenance	number field
+reinit	--network	control	Device / Maintenance	number field
+reinit	--mac	control	Device / Maintenance	field
+relinquish		control	Device / Points; Checks / Overrides	task of the view
+relinquish	DEVICE	control	Device / Points; Checks / Overrides	the open device, or a field
+relinquish	OBJECT	control	Device / Points; Checks / Overrides	field
+relinquish	--help	exception		the reference view replaces it
+relinquish	--priority	control	Device / Points; Checks / Overrides	number field
+relinquish	--network	control	Device / Points; Checks / Overrides	number field
+relinquish	--mac	control	Device / Points; Checks / Overrides	field
+restore		control	Device / Maintenance	task of the view
+restore	DEVICE	control	Device / Maintenance	the open device, or a field
+restore	--help	exception		the reference view replaces it
+restore	--dir	control	Device / Maintenance	choice of files, or an upload
+restore	--network	control	Device / Maintenance	number field
+restore	--mac	control	Device / Maintenance	field
+routers		control	Site / Networks	task of the view
+routers	--help	exception		the reference view replaces it
+routers	--wait	control	Site / Networks	duration field
+sc		control	see its subcommands	task of the view
+sc	--help	exception		the reference view replaces it
+sc cert		control	Simulate / Secure Connect	task of the view
+sc cert	DIR	control	Simulate / Secure Connect	name of a set that stays on this computer
+sc cert	NAME[=ADDRESS,...]	control	Simulate / Secure Connect	field with one item on each line
+sc cert	--help	exception		the reference view replaces it
+sc cert	--days	control	Simulate / Secure Connect	number field
+sc cert	--ca-name	control	Simulate / Secure Connect	field
+sc hub		control	Simulate / Secure Connect	task of the view
+sc hub	CERTIFICATE	control	Simulate / Secure Connect	choice of a file, or an upload
+sc hub	KEY-FILE	control	Simulate / Secure Connect	choice of a file, or an upload
+sc hub	--help	exception		the reference view replaces it
+sc hub	--listen	control	Simulate / Secure Connect	field
+sc hub	--ca	control	Simulate / Secure Connect	choice of files, or an upload
+sc hub	--device	control	Simulate / Secure Connect	number field
+sc hub	--name	control	Simulate / Secure Connect	field
+sc hub	--max-connections	control	Simulate / Secure Connect	number field
+sc hub	--duration	control	Simulate / Secure Connect	duration field
+schedule		control	see its subcommands	task of the view
+schedule	--help	exception		the reference view replaces it
+schedule set		control	Device / Schedules	task of the view
+schedule set	DEVICE	control	Device / Schedules	the open device, or a field
+schedule set	SCHEDULE	control	Device / Schedules	field
+schedule set	FILE	control	Device / Schedules	choice of a file, or an upload
+schedule set	--help	exception		the reference view replaces it
+schedule set	--network	control	Device / Schedules	number field
+schedule set	--mac	control	Device / Schedules	field
+schedule show		control	Device / Schedules	task of the view
+schedule show	DEVICE	control	Device / Schedules	the open device, or a field
+schedule show	SCHEDULE	control	Device / Schedules	field
+schedule show	--help	exception		the reference view replaces it
+schedule show	--network	control	Device / Schedules	number field
+schedule show	--mac	control	Device / Schedules	field
+serve		control	Simulate / Serve a configuration	task of the view
+serve	FILE	control	Simulate / Serve a configuration	list of the files of ui --serve-config
+serve	--help	exception		the reference view replaces it
+serve	--check	control	Simulate / Serve a configuration	the pane "Check a configuration"
+serve	--watch-config	control	Simulate / Serve a configuration	check box
+serve	--metrics	control	Simulate / Serve a configuration	field
+serve	--metrics-allow-from	control	Simulate / Serve a configuration	field with one item on each line
+serve	--duration	control	Simulate / Serve a configuration	duration field
+sim		control	Simulate / Devices	task of the view
+sim	--help	exception		the reference view replaces it
+sim	--ede	control	Simulate / Devices	choice of files, or an upload
+sim	--prefix	control	Simulate / Devices	field
+sim	--from	control	Simulate / Devices	choice of a file, or an upload
+sim	--device	control	Simulate / Devices	number field
+sim	--gateway	control	Simulate / Devices	number field
+sim	--network	control	Simulate / Devices	number field
+sim	--virtual-network	control	Simulate / Devices	number field
+sim	--gateway-name	control	Simulate / Devices	field
+sim	--name	control	Simulate / Devices	field
+sim	--charset	control	Simulate / Devices	field
+sim	--strict	control	Simulate / Devices	check box
+sim	--max-devices	control	Simulate / Devices	number field
+sim	--max-objects	control	Simulate / Devices	number field
+sim	--allow-write	control	Simulate / Devices	field with one item on each line
+sim	--notify	control	Simulate / Devices	field with one item on each line
+sim	--keep-recipients	control	Simulate / Devices	check box
+sim	--allow-ack	control	Simulate / Devices	field with one item on each line
+sim	--allow-recipients	control	Simulate / Devices	field with one item on each line
+sim	--accept-events	control	Simulate / Devices	check box
+sim	--vendor-id	control	Simulate / Devices	number field
+sim	--generator	control	Simulate / Devices	list
+sim	--period	control	Simulate / Devices	duration field
+sim	--seed	control	Simulate / Devices	number field
+sim	--state-dir	control	Simulate / Devices	name of a set that stays on this computer
+sim	--duration	control	Simulate / Devices	duration field
+site		control	see its subcommands	task of the view
+site	--help	exception		the reference view replaces it
+site add		control	Settings / Site profiles	task of the view
+site add	NAME	control	Settings / Site profiles	field
+site add	--help	exception		the reference view replaces it
+site add	--default-priority	control	Settings / Site profiles	number field
+site add	--force	control	Settings / Site profiles	check box
+site list		control	Settings / Site profiles	task of the view
+site list	--help	exception		the reference view replaces it
+site remove		control	Settings / Site profiles	task of the view
+site remove	NAME	control	Settings / Site profiles	field
+site remove	--help	exception		the reference view replaces it
+site show		control	Settings / Site profiles	task of the view
+site show	NAME	control	Settings / Site profiles	field
+site show	--help	exception		the reference view replaces it
+site use		control	Settings / Site profiles	task of the view
+site use	NAME	control	Settings / Site profiles	field
+site use	--help	exception		the reference view replaces it
+skills		control	see its subcommands	task of the view
+skills	--help	exception		the reference view replaces it
+skills install		control	Settings / AI agents	task of the view
+skills install	SKILL	control	Settings / AI agents	field with one item on each line
+skills install	--help	exception		the reference view replaces it
+skills install	--agent	control	Settings / AI agents	list
+skills install	--scope	control	Settings / AI agents	list
+skills install	--dir	exception		names a path of this computer; the page takes no path
+skills install	--force	control	Settings / AI agents	check box
+skills list		control	Settings / AI agents	task of the view
+skills list	--help	exception		the reference view replaces it
+skills remove		control	Settings / AI agents	task of the view
+skills remove	SKILL	control	Settings / AI agents	field with one item on each line
+skills remove	--help	exception		the reference view replaces it
+skills remove	--agent	control	Settings / AI agents	list
+skills remove	--scope	control	Settings / AI agents	list
+skills remove	--dir	exception		names a path of this computer; the page takes no path
+skills remove	--force	control	Settings / AI agents	check box
+skills show		control	Settings / AI agents	task of the view
+skills show	SKILL	control	Settings / AI agents	field
+skills show	FILE	control	Settings / AI agents	field
+skills show	--help	exception		the reference view replaces it
+skills update		control	Settings / AI agents	task of the view
+skills update	SKILL	control	Settings / AI agents	field with one item on each line
+skills update	--help	exception		the reference view replaces it
+skills update	--agent	control	Settings / AI agents	list
+skills update	--scope	control	Settings / AI agents	list
+skills update	--dir	exception		names a path of this computer; the page takes no path
+skills update	--force	control	Settings / AI agents	check box
+snapshot		control	Compare / Snapshots	task of the view
+snapshot	DEVICE	control	Compare / Snapshots	field with one item on each line
+snapshot	--help	exception		the reference view replaces it
+snapshot	--all	control	Compare / Snapshots	check box
+snapshot	--wait	control	Compare / Snapshots	duration field
+snapshot	--file	control	Compare / Snapshots	always given; the file is a download
+snapshot	--force	exception		each result goes to a new private directory: nothing to replace
+snapshot	--max-objects	control	Compare / Snapshots	number field
+survey		control	Site / Site report	task of the view
+survey	--help	exception		the reference view replaces it
+survey	--deep	control	Site / Site report	check box
+survey	--wait	control	Site / Site report	duration field
+survey	--report	control	Site / Site report	always given; the report is a download
+survey	--force	exception		each result goes to a new private directory: nothing to replace
+text-message		control	Device / Maintenance	task of the view
+text-message	DEVICE	control	Device / Maintenance	field
+text-message	TEXT	control	Device / Maintenance	field
+text-message	--help	exception		the reference view replaces it
+text-message	--class	control	Device / Maintenance	field
+text-message	--urgent	control	Device / Maintenance	check box
+text-message	--source-device	control	Device / Maintenance	number field
+text-message	--unconfirmed	control	Device / Maintenance	check box
+text-message	--network	control	Device / Maintenance	number field
+text-message	--mac	control	Device / Maintenance	field
+time-sync		control	Checks / Clocks; Device / Overview	task of the view
+time-sync	DEVICE	control	Checks / Clocks; Device / Overview	the open device, or a field
+time-sync	--help	exception		the reference view replaces it
+time-sync	--all	control	Checks / Clocks; Device / Overview	check box
+time-sync	--wait	control	Checks / Clocks; Device / Overview	duration field
+time-sync	--check	control	Checks / Clocks; Device / Overview	the button "Check the clocks"
+time-sync	--utc	control	Checks / Clocks; Device / Overview	check box
+time-sync	--local	control	Checks / Clocks; Device / Overview	check box
+time-sync	--everyone	control	Checks / Clocks; Device / Overview	check box
+trend		control	Device / Trends	task of the view
+trend	DEVICE	control	Device / Trends	the open device, or a field
+trend	TREND-LOG	control	Device / Trends	field
+trend	--help	exception		the reference view replaces it
+trend	--from	control	Device / Trends	field
+trend	--to	control	Device / Trends	field
+trend	--last	control	Device / Trends	number field
+trend	--limit	control	Device / Trends	number field
+trend	--member	control	Device / Trends	number field
+trend	--network	control	Device / Trends	number field
+trend	--mac	control	Device / Trends	field
+ui		exception		the page itself
+ui	--help	exception		the reference view replaces it
+ui	--listen	exception		the page itself
+ui	--duration	exception		the page itself
+ui	--serve-config	exception		the page itself; Settings shows the files
+undo		control	Changes / Record	task of the view
+undo	--help	exception		the reference view replaces it
+undo	--session	control	Changes / Record	field
+version		control	Settings / About	task of the view
+version	--help	exception		the reference view replaces it
+watch		control	Watch; Device / Points	task of the view
+watch	DEVICE	control	Watch; Device / Points	field
+watch	OBJECT	control	Watch; Device / Points	field with one item on each line
+watch	--help	exception		the reference view replaces it
+watch	--property	control	Watch; Device / Points	field
+watch	--poll	control	Watch; Device / Points	duration field
+watch	--duration	control	Watch; Device / Points	duration field
+watch	--count	control	Watch; Device / Points	number field
+watch	--network	control	Watch; Device / Points	number field
+watch	--mac	control	Watch; Device / Points	field
+who-am-i		control	Commission / New devices	task of the view
+who-am-i	--help	exception		the reference view replaces it
+who-am-i	--vendor	control	Commission / New devices	number field
+who-am-i	--model	control	Commission / New devices	field
+who-am-i	--serial	control	Commission / New devices	field
+who-has		control	Site / Networks	task of the view
+who-has	NAME|OBJECT	control	Site / Networks	field
+who-has	--help	exception		the reference view replaces it
+who-has	--wait	control	Site / Networks	duration field
+write		control	Device / Points	task of the view
+write	DEVICE	control	Device / Points	the open device, or a field
+write	OBJECT	control	Device / Points	field
+write	VALUE	control	Device / Points	field
+write	--help	exception		the reference view replaces it
+write	--property	control	Device / Points	field
+write	--priority	control	Device / Points	number field
+write	--index	control	Device / Points	number field
+write	--json-value	control	Device / Points	check box
+write	--network	control	Device / Points	number field
+write	--mac	control	Device / Points	field
+write-group		control	Commission / Control groups	task of the view
+write-group	GROUP	control	Commission / Control groups	field
+write-group	CHANNEL=VALUE[@PRIORITY]	control	Commission / Control groups	field with one item on each line
+write-group	--help	exception		the reference view replaces it
+write-group	--to	control	Commission / Control groups	field
+write-group	--everyone	control	Commission / Control groups	check box
+write-group	--priority	control	Commission / Control groups	number field
+write-group	--inhibit-delay	control	Commission / Control groups	check box
+write-group	--layout	control	Commission / Control groups	list
+write-group	--network	control	Commission / Control groups	number field
+write-group	--mac	control	Commission / Control groups	field
+you-are		control	Commission / New devices	task of the view
+you-are	--help	exception		the reference view replaces it
+you-are	--vendor	control	Commission / New devices	number field
+you-are	--model	control	Commission / New devices	field
+you-are	--serial	control	Commission / New devices	field
+you-are	--instance	control	Commission / New devices	number field
+you-are	--mac	control	Commission / New devices	field
+__complete		exception		hidden: the shell calls it

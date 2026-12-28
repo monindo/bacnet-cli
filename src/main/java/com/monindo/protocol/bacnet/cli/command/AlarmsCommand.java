@@ -71,7 +71,9 @@ public final class AlarmsCommand extends BaseCommand {
         int succeeded = 0;
         BACnetException first = null;
         boolean anyTruncated = false;
+        int step = 0;
         for (DeviceIdentifier dev : targets) {
+            context.host().progress().step("device", step++, targets.size());
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("device", dev.instance());
             List<Object> events = new ArrayList<>();

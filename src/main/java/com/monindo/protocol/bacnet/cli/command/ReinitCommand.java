@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.Optional;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Mixin;
+import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 
 /** {@code bacnet reinit}: ReinitializeDevice, after the safety rules. */
@@ -43,6 +44,11 @@ public final class ReinitCommand extends BaseCommand {
             description = "coldstart, warmstart, activate-changes, start-backup, end-backup, start-restore, "
                     + "end-restore or abort-restore.")
     private String state;
+
+    @Option(names = "--instance", paramLabel = "N",
+            description = "The instance of the device at the address DEVICE, 0 to 4194302: the command then asks the "
+                    + "device nothing before the request. A device whose communication is disabled needs it.")
+    private Integer instance;
 
     @Mixin
     private RemoteOptions remote;
@@ -80,10 +86,10 @@ public final class ReinitCommand extends BaseCommand {
                 .filter(s -> name(s).equals(Ascii.lower(state))).findFirst()
                 .orElseThrow(() -> new CliException(ExitCode.USAGE, "STATE: expected coldstart, warmstart, "
                         + "activate-changes, start-backup, end-backup, start-restore, end-restore or abort-restore"));
-        DeviceIdentifier dev = new Devices(context).resolve(device, true, remote.remote()).device();
+        DeviceIdentifier dev = new Devices(context).resolveSilent(device, remote.remote(), instance).device();
         Optional<SecretReference> ref = Passwords.reference(context, device, dev);
         Action action = request(context, dev, rs, ref);
-        SafetyGate.Result result = gate.apply(List.of(action), a -> send(context, dev, rs, ref));
+        SafetyGate.Result result = gate.apply(List.of(action), a -> send(context, dev, rs, () -> Passwords.read(context, ref, dev)));
         Changes.writeActions(context, format, SCHEMA, List.of(action), result, Map.of());
         return ExitCode.SUCCESS.code();
     }
@@ -99,10 +105,10 @@ public final class ReinitCommand extends BaseCommand {
     }
 
     /** Sends a ReinitializeDevice request, and clears the password after it. */
-    static void send(Context context, DeviceIdentifier dev, ReinitializedState rs, Optional<SecretReference> ref)
+    static void send(Context context, DeviceIdentifier dev, ReinitializedState rs, Passwords.Source source)
             throws BACnetException, InterruptedException {
         Session session = context.session();
-        char[] password = Passwords.read(context, ref, dev);
+        char[] password = source.read();
         try {
             context.trace("ReinitializeDevice " + name(rs) + " to device " + dev.instance());
             session.await(session.client().reinitializeDevice(dev, rs, password));

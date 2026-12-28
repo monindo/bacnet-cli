@@ -197,12 +197,16 @@ public final class McpTools {
                             duration("poll", "--poll", "The interval of the reads when the device refuses COV, 1s "
                                     + "to 1d. Default: 10s."))),
             new Tool("trend", "Read a trend log",
-                    "Read the records of a Trend Log object with ReadRange, in pages: the records of a time range "
-                            + "(from, to), the last ones (last), or else all of them, up to limit. Gives the time, "
-                            + "kind, value and status flags of each record, and says when the result is truncated.",
+                    "Read the records of a Trend Log or Trend Log Multiple object with ReadRange, in pages: the "
+                            + "records of a time range (from, to), the last ones (last), or else all of them, up "
+                            + "to limit. Gives the time, kind, value and status flags of each record, or its values "
+                            + "with the names of the members, and says when the result is truncated.",
                     List.of("trend"), false, List.of(
                             text("device", true, DEVICE),
-                            text("object", true, "The Trend Log object: trend-log,1, tl:1 or its name."),
+                            text("object", true, "The log object: trend-log,1, tl:1, trend-log-multiple,1, tlm:1 or its "
+                                    + "name."),
+                            option("member", Kind.INTEGER, "--member", "Of a Trend Log Multiple: only the values of "
+                                    + "this member, 1 for the first one.", 1, 10_000),
                             option("from", Kind.TEXT, "--from", "The first time, in the local time of the device: "
                                     + "2026-12-21 or 2026-12-21T08:00.", 1, 64),
                             option("to", Kind.TEXT, "--to", "With from: the last time, in the local time of the "
@@ -217,6 +221,71 @@ public final class McpTools {
                             text("device", false, DEVICE + " Not with all."),
                             flag("all", "--all", "Every device that answers a discovery."),
                             duration("wait", "--wait", WAIT))),
+            new Tool("event_log", "Read an event log",
+                    "Read the records of an Event Log object with ReadRange, in pages: the event notifications that "
+                            + "the device sent or received. The records of a time range (from, to), the last ones "
+                            + "(last), or else all of them, up to limit.",
+                    List.of("event-log"), false, List.of(
+                            text("device", true, DEVICE),
+                            text("object", true, "The Event Log object: event-log,1, el:1 or its name."),
+                            option("from", Kind.TEXT, "--from", "The first time, in the local time of the device: "
+                                    + "2026-12-21 or 2026-12-21T08:00.", 1, 64),
+                            option("to", Kind.TEXT, "--to", "With from: the last time, in the local time of the "
+                                    + "device.", 1, 64),
+                            option("last", Kind.INTEGER, "--last", "Read only the last N records.", 1, 10_000_000),
+                            option("limit", Kind.INTEGER, "--limit", "The most records to read. Default: 100000.",
+                                    1, 10_000_000))),
+            new Tool("enrollments", "List the event sources",
+                    "List the objects of a device that report events, with their event type, state, priority and "
+                            + "Notification Class (GetEnrollmentSummary). Many devices do not execute this service.",
+                    List.of("enrollments"), false, List.of(
+                            text("device", true, DEVICE),
+                            option("class", Kind.INTEGER, "--class", "Only this Notification Class.", 0, 4_194_302))),
+            new Tool("recipients", "Show who receives the alarms",
+                    "Read the destinations of a Notification Class or of a Notification Forwarder, and the timed "
+                            + "subscriptions of a forwarder.",
+                    List.of("recipients", "show"), false, List.of(
+                            text("device", true, DEVICE),
+                            text("object", true, "The Notification Class: its instance (10) or nc:10; or a "
+                                    + "Notification Forwarder: nf:1."))),
+            new Tool("listen", "Receive event notifications",
+                    "Receive the alarm and event notifications that devices send to this computer, for a bounded time. "
+                            + "A device sends them only when its recipients name this computer. Stops after the "
+                            + "duration or after count notifications, whichever comes first.",
+                    List.of("listen"), true, List.of(
+                            new Arg("duration", Kind.DURATION, true, "How long to listen, 1s to "
+                                    + MAX_WATCH_SECONDS + "s.", Optional.of("--duration"), 1, MAX_WATCH_SECONDS),
+                            new Arg("count", Kind.INTEGER, true, "Stop after this number of notifications, 1 to "
+                                    + MAX_WATCH_VALUES + ".", Optional.of("--count"), 1, MAX_WATCH_VALUES),
+                            option("device", Kind.TEXT, "--device", "Only the notifications of this device. Not "
+                                    + "with messages.", 1, MAX_TEXT),
+                            flag("messages", "--messages", "Also the other messages that devices send: text "
+                                    + "messages, vendor services, WriteGroup, Who-Am-I, You-Are and audit "
+                                    + "notifications."))),
+            new Tool("audit_query", "Query an audit log",
+                    "Ask an Audit Log object of a device which operations were done on a target device, or asked for "
+                            + "by a source device: give target or source. The log of the changes that this program "
+                            + "made is another one: bacnet audit log.",
+                    List.of("audit-query"), false, List.of(
+                            text("device", true, DEVICE),
+                            text("object", true, "The Audit Log object: audit-log,1 or its name."),
+                            option("target", Kind.INTEGER, "--target", "The instance of the device that the "
+                                    + "operations changed or read.", 0, 4_194_302),
+                            option("source", Kind.INTEGER, "--source", "The instance of the device that asked for "
+                                    + "the operations.", 0, 4_194_302),
+                            option("only_object", Kind.TEXT, "--object", "Only the operations on this object: "
+                                    + "analog-value,10.", 1, MAX_TEXT),
+                            option("operation", Kind.TEXT, "--operation", "Only these operations, separated by "
+                                    + "commas: read, write, create, delete, life-safety, acknowledge-alarm, "
+                                    + "device-disable-comm, device-enable-comm, device-reset, device-backup, "
+                                    + "device-restore, subscription, notification, auditing-failure, "
+                                    + "network-changes, general.", 1, MAX_TEXT),
+                            option("result", Kind.TEXT, "--result", "all, succeeded or failed. Default: all.", 1,
+                                    16),
+                            option("from_sequence", Kind.INTEGER, "--from-sequence", "Start at the record with "
+                                    + "this sequence number.", 0, Long.MAX_VALUE),
+                            option("limit", Kind.INTEGER, "--limit", "The most records to read. Default: 1000.", 1,
+                                    100_000))),
             new Tool("audit_overrides", "Find overrides",
                     "Find the commandable objects that have a value at a priority that the integrator flags (default "
                             + "8, manual operator), and the objects out of service.",
@@ -267,7 +336,7 @@ public final class McpTools {
      */
     public static final List<Tool> WRITE_TOOLS = List.of(
             new Tool("write", "Write a value",
-                    "Write the present-value of an object at a write priority, as a BACnet command. Only the "
+                    "Write the present-value of an object, at a write priority when it is commandable. Only the "
                             + "objects and priorities of the site profile's list can be written; any other write is "
                             + "refused, and nothing is sent. Each write goes to the audit trail.",
                     List.of("write"), false, List.of(
@@ -275,8 +344,9 @@ public final class McpTools {
                             text("object", true, OBJECT),
                             text("value", true, "The value, read with the datatype of the present-value: 21.5, "
                                     + "active, inactive, a state number or its text, or null to relinquish."),
-                            priority("The write priority, 1 (highest) to 16. It must be in the list of the "
-                                    + "object."))),
+                            option("priority", Kind.INTEGER, "--priority", "The write priority, 1 (highest) to 16. "
+                                    + "It must be in the list of the object. Leave it out only for an object that is "
+                                    + "allowed without a priority.", 1, 16))),
             new Tool("relinquish", "Relinquish a command",
                     "Remove the command at one priority of an object, so that a lower priority or the relinquish "
                             + "default takes over. Only the objects and priorities of the site profile's list are "

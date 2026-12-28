@@ -31,7 +31,8 @@ public final class AgentGate {
      *
      * @param device the device instance
      * @param object the object
-     * @param priorities the write priorities, 1 to 16
+     * @param priorities the write priorities, 1 to 16; empty for an object without a priority array, which an agent
+     *        writes without a priority
      */
     public record Grant(int device, ObjectIdentifier object, Set<Integer> priorities) {
 
@@ -41,9 +42,16 @@ public final class AgentGate {
             priorities = Set.copyOf(priorities);
         }
 
-        /** The entry on one line, such as {@code device 1001 analog-value,10 at priorities 8, 9}. */
+        /**
+         * The entry on one line, such as {@code device 1001 analog-value,10 at priorities 8, 9}, or
+         * {@code device 1001 analog-value,11 without a priority}.
+         */
         public String describe() {
-            return "device " + device + " " + Values.object(object) + " at priorit"
+            String what = "device " + device + " " + Values.object(object);
+            if (priorities.isEmpty()) {
+                return what + " without a priority";
+            }
+            return what + " at priorit"
                     + (priorities.size() == 1 ? "y " : "ies ") + String.join(", ",
                     new TreeSet<>(priorities).stream().map(String::valueOf).toList());
         }
@@ -112,16 +120,20 @@ public final class AgentGate {
                 || c.property().arrayIndex().isPresent()) {
             return Optional.of("an agent can only write the present-value");
         }
-        if (c.priority().isEmpty()) {
-            return Optional.of("an agent writes at a priority of the list, and the request has none");
-        }
-        int level = c.priority().map(Priority::level).orElseThrow();
         List<Grant> object = grants.stream().filter(g -> g.device() == c.device().instance()
                 && g.object().equals(c.object())).toList();
         if (object.isEmpty()) {
             return Optional.of("device " + c.device().instance() + " " + Values.object(c.object())
                     + " is not in its mcp.writable list");
         }
+        if (c.priority().isEmpty()) {
+            return object.stream().anyMatch(g -> g.priorities().isEmpty()) ? Optional.empty()
+                    : Optional.of("the request has no priority: give one of its mcp.writable list");
+        }
+        if (object.stream().allMatch(g -> g.priorities().isEmpty())) {
+            return Optional.of("its mcp.writable list has no priorities for this object: write it without a priority");
+        }
+        int level = c.priority().map(Priority::level).orElseThrow();
         if (object.stream().noneMatch(g -> g.priorities().contains(level))) {
             return Optional.of("priority " + level + " is not in its mcp.writable list for device "
                     + c.device().instance() + " " + Values.object(c.object()));

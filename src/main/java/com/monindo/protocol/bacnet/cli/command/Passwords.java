@@ -25,6 +25,17 @@ final class Passwords {
     private Passwords() {
     }
 
+    /** Gives the password of a device for one request. */
+    @FunctionalInterface
+    interface Source {
+        /**
+         * The password.
+         *
+         * @return a new array, which the caller clears, or {@code null} for no password
+         */
+        char[] read();
+    }
+
     /**
      * Where the password comes from, before the request is sent: the profile or the environment.
      *

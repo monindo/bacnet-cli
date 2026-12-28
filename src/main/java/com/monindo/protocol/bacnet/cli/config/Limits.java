@@ -89,8 +89,17 @@ public final class Limits {
     public static final int SIM_DEVICES = 1000;
     /** {@code sim}: the objects of one device. */
     public static final int SIM_OBJECTS = 10_000;
-    /** {@code sim}: the size of a state file. */
-    public static final int SIM_STATE_BYTES = 1 << 20;
+    /** {@code sim} and {@code serve}: the size of a state file. */
+    public static final int SIM_STATE_BYTES = 1 << 24;
+    /**
+     * {@code serve} with {@code state-dir}: the bytes that the writable files and the records of the logs of one device
+     * may need. Three quarters of the state file, because it holds them in base64, less a part for the rest.
+     */
+    public static final int STATE_CONTENT_BYTES = (SIM_STATE_BYTES - (2 << 20)) / 4 * 3;
+    /** {@code serve} with {@code state-dir}: the most bytes that the stored records of one log need. */
+    public static final int STATE_LOG_BYTES = 1 << 18;
+    /** {@code serve} with {@code state-dir}: the most bytes that one stored record of a Trend Log needs. */
+    public static final int STATE_TREND_RECORD_BYTES = 32;
     /** {@code sim}: the states of one device. */
     public static final int SIM_STATES = 10_000;
 
@@ -102,6 +111,12 @@ public final class Limits {
     public static final Duration MAX_SERVE_HUB_RETRY = Duration.ofSeconds(60);
     /** {@code serve}: the objects of one device. */
     public static final int SERVE_OBJECTS = 10_000;
+    /** {@code serve}: the bytes of one File object. */
+    public static final int SERVE_FILE_BYTES = 1 << 20;
+    /** {@code serve}: the objects that the network may create in one device. */
+    public static final int SERVE_CREATED = 100;
+    /** {@code serve}: the most objects that the network may create in one device. */
+    public static final int MAX_SERVE_CREATED = 1000;
     /** {@code serve}: the programs that run at once, for the sources and for the writes each. */
     public static final int SERVE_SCRIPTS = 4;
     /** {@code serve}: the most programs that run at once. */
@@ -146,6 +161,14 @@ public final class Limits {
     public static final Duration MAX_SERVE_ON_WRITE_TIMEOUT = Duration.ofSeconds(55);
     /** {@code serve}: the records of one Trend Log. */
     public static final int SERVE_LOG_BUFFER = 1440;
+    /** The most objects that a schedule of {@code serve} writes. */
+    public static final int SERVE_SCHEDULE_TARGETS = 32;
+    /** {@code serve}: the most objects that one Trend Log Multiple records. */
+    public static final int SERVE_LOG_MEMBERS = 32;
+    /** {@code serve}: the most recipients in each list of {@code time-master}. */
+    public static final int SERVE_TIME_RECIPIENTS = 32;
+    /** {@code serve}: the longest interval of {@code time-master}. */
+    public static final Duration MAX_SERVE_TIME_INTERVAL = Duration.ofDays(30);
     /** {@code serve}: the most records of one Trend Log. */
     public static final int MAX_SERVE_LOG_BUFFER = 10_000;
     /** {@code serve}: the arguments of one program, the program included. */
@@ -206,11 +229,19 @@ public final class Limits {
             new Row("objects of one device of an EDE set (`sim --max-objects`)", "10000", "1 to 10000"),
             new Row("`sim --period`", "5s", "1s to 1h"),
             new Row("`sim --duration`", "none: until Ctrl+C", "1s to 30d"),
-            new Row("`sim --allow-write` addresses", "none: every write is refused", "1 to 32"),
-            new Row("`sim --state-dir`: state file of one device", "1 MiB, 10000 states", ""),
+            new Row("`sim --allow-write`, `--allow-ack`, `--allow-recipients`: addresses of each option",
+                    "none: everything is refused", "1 to 32"),
+            new Row("`auth-token --verify-with`: key file", "4 KiB", "fixed"),
+            new Row("`sim --state-dir`, `serve` with `state-dir`: state file of one device", "16 MiB, 10000 states", ""),
             new Row("`serve`: configuration file", "1 MiB", ""),
             new Row("`serve`: devices behind one gateway", "1000", ""),
             new Row("`serve`: objects of one device", "10000", ""),
+            new Row("`serve`: bytes of one File object (`file.max-size`)", "1 MiB", "1 byte to 1 MiB"),
+            new Row("`serve`: objects that the network creates in one device (`object-management.max-objects`)", "100",
+                    "1 to 1000"),
+            new Row("`serve` with `state-dir`: writable files and log records of one device", "10.5 MiB",
+                    "each Event Log counts for 256 KiB; each Trend Log and Trend Log Multiple for 32 bytes for "
+                            + "each object of each record of `buffer`, at most 256 KiB"),
             new Row("`serve`: programs that run at once (`limits.scripts`), for the sources and for the writes each",
                     "4", "1 to 64"),
             new Row("`serve`: bytes read from a program or a file (`limits.output-bytes`)", "64 KiB",
@@ -225,7 +256,12 @@ public final class Limits {
             new Row("`serve`: run of an `on-write` program (`timeout`)", "2s", "100ms to 55s"),
             new Row("`serve`: one request of a client of `--metrics`", "5s", ""),
             new Row("`serve`: arguments of one program", "64, each at most 4096 characters", ""),
-            new Row("`serve`: records of one Trend Log (`buffer`)", "1440", "1 to 10000"),
+            new Row("`serve`: records of one Trend Log or Trend Log Multiple (`log.buffer`)", "1440", "1 to 10000"),
+            new Row("`serve`: log interval (`log.every`)", "1m", "1s to 1d"),
+            new Row("`serve`: objects of one Trend Log Multiple (`log.objects`)", "", "1 to 32"),
+            new Row("`serve`: objects that one Schedule writes (`schedule.targets`)", "", "1 to 32"),
+            new Row("`serve`: interval of the time (`time-master.every`)", "", "1m to 30d"),
+            new Row("`serve`: recipients of the time, in each of the two lists of `time-master`", "", "0 to 32"),
             new Row("records read by one `trend` (`--limit`)", "100000", "1 to 10000000"),
             new Row("events read from one device (`alarms`, `ack`)", "10000", ""),
             new Row("size of one file of `file get`, `file put`, `backup` and `restore` (`--max-size`)", "64 MiB",
@@ -252,10 +288,16 @@ public final class Limits {
             new Row("`sc cert`: names of one run", "", "1 to 64, each with at most 16 addresses and names"),
             new Row("`sc cert`: validity of the certificates (`--days`)", "30 days", "1 to 825 days"),
             new Row("`bbmd run`, `sc hub`, `ui`: run time (`--duration`)", "until Ctrl+C", "1s to 30d"),
-            new Row("`ui`: requests that run at the same time", "1", ""),
+            new Row("`ui`: tasks that run at the same time", "", "8; one change at a time"),
+            new Row("`ui`: tasks in the list", "", "100; the oldest that ended go first"),
+            new Row("`ui`: events of one task", "", "10000, and 16 MiB of text; the oldest go first"),
+            new Row("`ui`: pages open at the same time", "", "4"),
             new Row("`ui`: body of a request", "", "64 KiB"),
             new Row("`ui`: changes that wait for a confirmation", "", "16, each valid 5 min"),
-            new Row("`ui`: output of one command of the page", "", "64 MiB"));
+            new Row("`ui`: result of one task", "", "64 MiB; 128 MiB for all tasks"),
+            new Row("`ui`: one upload", "", "64 MiB; 256 MiB and 2000 files for all uploads"),
+            new Row("`ui`: requests of one change that the page lists", "", "2000; it always gives the total"),
+            new Row("`ui`: wait for the answer to a question of a task", "", "5 min, then no"));
 
     private Limits() {
     }

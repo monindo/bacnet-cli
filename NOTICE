@@ -13,6 +13,14 @@ The CLI also requires two libraries licensed under the Apache License, version 2
 The self-contained jar (classifier "all") contains both. The text of that licence is in
 META-INF/licenses/Apache-2.0.txt of each jar, and in licenses/Apache-2.0.txt of the source tree.
 
+The page of "bacnet ui" contains these files, without a change. They are in both jars:
+- Vue 3.5.48, Copyright (c) 2018-present, Yuxi (Evan) You, MIT License
+  (META-INF/licenses/MIT-vue.txt);
+- Vuetify 4.4.2, Copyright (c) 2016-now Vuetify, LLC, MIT License (META-INF/licenses/MIT-vuetify.txt).
+It also contains the paths of some icons of Material Design Icons 7.4.47 (Pictogrammers), licensed under the Apache
+License, version 2.0. The file com/monindo/protocol/bacnet/cli/ui/third-party/bom.json gives the source and the SHA-256 of
+each file.
+
 The agent skills that the CLI installs (bacnet-cli and bacnet-troubleshoot) are licensed under MIT No Attribution
 (MIT-0), so that they can be copied into any project. The text of that licence is in
 src/main/resources/com/monindo/protocol/bacnet/cli/skills/LICENSE, and "bacnet skills install" writes it into each

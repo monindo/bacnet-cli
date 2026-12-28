@@ -44,6 +44,10 @@ public final class SiteCache {
     private final Map<Integer, Device> devices = new TreeMap<>();
     private final Map<Integer, ObjectList> objects = new TreeMap<>();
     private boolean refresh;
+    /** The state of the file at the last read or write: another state is the work of another command. */
+    private String known = "";
+    /** One writer at a time in this process: several commands can run in it. */
+    private static final Object WRITER = new Object();
 
     /**
      * A device of the cache.
@@ -102,6 +106,7 @@ public final class SiteCache {
         if (refresh || !Files.isRegularFile(c.file)) {
             return c;
         }
+        c.known = c.stamp();
         try {
             c.read(JsonReader.readObject(SecureFiles.read(c.file, Limits.CACHE_BYTES)));
         } catch (IOException | JsonException | RuntimeException e) {
@@ -201,12 +206,49 @@ public final class SiteCache {
      * @throws IOException if the file cannot be written
      */
     public boolean save() throws IOException {
-        String text = Json.write(toJson(), false);
-        if (text.length() > Limits.CACHE_BYTES) {
-            return false;
+        synchronized (WRITER) {
+            if (!refresh && Files.isRegularFile(file) && !stamp().equals(known)) {
+                Path dir = Objects.requireNonNull(file.getParent(), "directory");
+                String name = Objects.requireNonNull(file.getFileName(), "name").toString();
+                merge(load(dir, name.substring(0, name.length() - ".json".length()), clock, false));
+            }
+            String text = Json.write(toJson(), false);
+            if (text.length() > Limits.CACHE_BYTES) {
+                return false;
+            }
+            SecureFiles.write(file, text + "\n");
+            known = stamp();
+            return true;
         }
-        SecureFiles.write(file, text + "\n");
-        return true;
+    }
+
+    /** The time and the size of the file, or an empty text when it cannot be read. */
+    private String stamp() {
+        try {
+            return Files.getLastModifiedTime(file) + " " + Files.size(file);
+        } catch (IOException e) {
+            return "";
+        }
+    }
+
+    /** Takes what another command found in the meantime: the newer entry of each device wins. */
+    private void merge(SiteCache other) {
+        List<Device> newer = new ArrayList<>();
+        for (Device d : other.devices.values()) {
+            Device own = devices.get(d.instance());
+            if (own == null || own.seen().isBefore(d.seen())) {
+                newer.add(d);
+            } else if (own.name().isEmpty() && d.name().isPresent()) {
+                nameDevice(d.instance(), d.name().get());
+            }
+        }
+        other.objects.forEach((instance, list) -> {
+            ObjectList own = objects.get(instance);
+            if (own == null || own.read().isBefore(list.read())) {
+                objects.put(instance, list);
+            }
+        });
+        putDevices(newer);
     }
 
     private Map<String, Object> toJson() {

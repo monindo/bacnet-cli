@@ -7,6 +7,10 @@ import com.monindo.protocol.bacnet.BACnetValue;
 import com.monindo.protocol.bacnet.ObjectIdentifier;
 import com.monindo.protocol.bacnet.ObjectType;
 import com.monindo.protocol.bacnet.PropertyIdentifier;
+import com.monindo.protocol.bacnet.cli.resolve.PropertyNames;
+import com.monindo.protocol.bacnet.cli.resolve.Recipients;
+import com.monindo.protocol.bacnet.type.Address;
+import com.monindo.protocol.bacnet.type.Recipient;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -74,6 +78,34 @@ class OutputTest {
         assertThat(Values.elements(new BACnetValue.ValueList(List.of()))).isEmpty();
         assertThat(Values.display(ObjectType.DEVICE, PropertyIdentifier.BACKUP_AND_RESTORE_STATE,
                 new BACnetValue.Enumerated(0), Values.Labels.NONE)).isEqualTo("idle");
+    }
+
+    @Test
+    void recipientsOfTheTimeForAPerson() {
+        BACnetValue device = recipient("device:1001");
+        BACnetValue ip = recipient("192.0.2.10");
+        BACnetValue remote = recipient("net:5:0a");
+        BACnetValue all = Recipient.TYPE.encode(new Recipient.OfAddress(new Address(0,
+                new BACnetValue.OctetString(new byte[0]))));
+        for (String property : List.of("time-synchronization-recipients", "utc-time-synchronization-recipients",
+                "restart-notification-recipients")) {
+            assertThat(time(property, new BACnetValue.ValueList(List.of(device, ip, remote, all)))).isEqualTo(
+                    "[device:1001, 192.0.2.10:47808, net 5 mac 0a, net 0 mac (broadcast)]");
+            assertThat(time(property, ip)).as("a list of one").isEqualTo("192.0.2.10:47808");
+            assertThat(time(property, new BACnetValue.ValueList(List.of()))).isEqualTo("[]");
+        }
+        for (BACnetValue wrong : List.of(new BACnetValue.Unsigned(7), new BACnetValue.Constructed(1, List.of()),
+                new BACnetValue.Constructed(9, List.of(new BACnetValue.Unsigned(1))))) {
+            assertThat(time("time-synchronization-recipients", wrong)).isEqualTo(Values.plain(wrong));
+        }
+    }
+
+    private static BACnetValue recipient(String text) {
+        return Recipient.TYPE.encode(Recipients.parse(text).orElseThrow());
+    }
+
+    private static String time(String property, BACnetValue value) {
+        return Values.display(ObjectType.DEVICE, PropertyNames.parse(property), value, Values.Labels.NONE);
     }
 
     @Test

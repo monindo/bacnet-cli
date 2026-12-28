@@ -85,7 +85,8 @@ class CheckoutCommandTest {
                 ObjectType.ANALOG_OUTPUT, 1))).isEqualTo(new BACnetValue.Real(0f));
         String page = Files.readString(html);
         assertThat(page).contains("Valve &lt;one&gt; &amp; two", "3 passed, 1 failed, 1 errors, 0 not run",
-                "Content-Security-Policy").doesNotContain("<one>", "<script");
+                "Content-Security-Policy", "<strong>Monindo</strong> bacnet", "<footer>Monindo bacnet ")
+                .doesNotContain("<one>", "<script");
         Document xml = DocumentBuilderFactory.newDefaultInstance().newDocumentBuilder()
                 .parse(new ByteArrayInputStream(Files.readAllBytes(junit)));
         Element suite = xml.getDocumentElement();

@@ -1,5 +1,6 @@
 package com.monindo.protocol.bacnet.cli.command;
 
+import com.monindo.protocol.bacnet.cli.BuildInfo;
 import java.util.List;
 import java.util.Map;
 
@@ -71,7 +72,7 @@ final class SurveyReport {
                         + "'unsafe-inline'\">")
                 .append("<title>Site survey</title><style>body{font-family:sans-serif;margin:2em}table{border-"
                         + "collapse:collapse}td,th{border:1px solid #999;padding:4px 8px;text-align:left}</style>"
-                        + "</head><body>\n");
+                        + "</head><body>\n" + HEADER);
         sb.append("<h1>Site survey</h1>\n<ul>");
         sb.append("<li>Taken: ").append(h(doc.get("taken"))).append("</li>");
         sb.append("<li>Site: ").append(h(doc.get("site"))).append("</li>");
@@ -119,8 +120,19 @@ final class SurveyReport {
             }
             sb.append(", ").append(h(f.get("check"))).append(": ").append(h(f.get("detail"))).append("</li>");
         }
-        sb.append("</ul>\n</body></html>\n");
+        sb.append("</ul>\n");
+        footer(sb, doc.get("taken"));
+        sb.append("</body></html>\n");
         return sb.toString();
+    }
+
+    /** The first line of an HTML report: who makes the tool, and its name. */
+    static final String HEADER = "<header><strong>Monindo</strong> bacnet</header>\n";
+
+    /** The last line of an HTML report: the tool, its version and the date of the report. */
+    static void footer(StringBuilder sb, Object date) {
+        sb.append("<footer>Monindo bacnet ").append(h(BuildInfo.load().cli())).append(", ").append(h(date))
+                .append("</footer>\n");
     }
 
     /** Text for a Markdown table cell: escaped, on one line. */

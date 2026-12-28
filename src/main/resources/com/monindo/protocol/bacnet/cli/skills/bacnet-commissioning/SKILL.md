@@ -74,7 +74,8 @@ operator station: tell the people who watch it.
 6. Check `bacnet alarms 1001`. When the human asks for it, acknowledge:
    `bacnet --dry-run ack 1001 ai:1 to-offnormal`, approval, `--yes`.
 7. Write each value of step 1 back. Check that a `normal` notification arrives.
-8. Remove the destination that you added.
+   If the device has an event log, `bacnet event-log 1001 el:1 --last 10` is a record for the report.
+8. Remove the destination that you added. A subscription to a forwarder ends by itself.
 
 ## Read the result
 

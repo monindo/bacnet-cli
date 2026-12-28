@@ -183,7 +183,9 @@ public final class DiscoverCommand extends BaseCommand {
         Map<Integer, Map<String, BACnetValue>> details = new HashMap<>();
         Set<Integer> failed = new LinkedHashSet<>();
         if (deep) {
+            int step = 0;
             for (DiscoveredDevice d : sorted) {
+                context.host().progress().step("device", step++, sorted.size());
                 try {
                     List<Map.Entry<ObjectIdentifier, PropertyReference>> refs = new ArrayList<>();
                     for (PropertyIdentifier p : DEEP) {

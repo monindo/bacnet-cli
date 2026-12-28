@@ -37,7 +37,7 @@ For each setting, the command uses the first of these that is given:
 | `default-site` | configuration | the name of the default site, written by `bacnet site use` |
 | `audit.jsonl`, `audit.1.jsonl` to `audit.5.jsonl` | state | the audit trail: one JSON line for each change sent (see [Output](output.md#audit-trail)) |
 | `<site>.json`, `@none.json` | cache | the devices and object names of a site, or of the runs without a site |
-| `<instance>.state.json` | the directory of `sim --state-dir` | the writes that a simulated device accepted |
+| `<instance>.state.json` | the directory of `sim --state-dir`, or `state-dir` of `serve` | what a device keeps after a stop: accepted writes, alarm states, Trend Log and Event Log records; for `serve`, also writable files and created objects |
 
 On Linux and macOS, the command makes the files with mode 0600 and the directories with mode 0700. The skills that
 `bacnet skills install` writes are not secret: they get the usual mode of your files.
@@ -79,11 +79,11 @@ timeouts:
 | `aliases.devices.<alias>` | A device: an instance, `@Name` or an address. Use the alias in place of the device in a command. |
 | `aliases.points.<alias>` | A point: the keys `device` and `object`. The command checks it; no command uses it yet. |
 | `read-only` | `true`: refuse every change, with exit code 5. Only an edit of the file removes it. Default: `false`. |
-| `default-priority` | The write priority when a command has no `--priority`, 1 to 16. Default: none, so a command needs `--priority`. |
+| `default-priority` | The write priority when a command has no `--priority`, 1 to 16. `write` does not send it for a property without a priority array. Default: none, so a write to a commandable object needs `--priority`. |
 | `timeouts.apdu` | The APDU timeout, 100ms to 60s. Default: 3s. |
 | `timeouts.retries` | The retries of a confirmed request, 0 to 10. Default: 2. |
 | `passwords.<name>` | The password of a device for `dcc`, `reinit`, `backup` and `restore`: `{ file: <path> }`, `{ env: <NAME> }` or `{ prompt: true }`. The name is the device as the command gets it (an instance or an alias), or `default`. Without an entry, the command reads `BACNET_DEVICE_PASSWORD`. |
-| `mcp.writable` | What an agent may change through `bacnet mcp --allow-write`: a list of at most 1000 `{ device, object, priorities }`. `device` is an instance, or a device alias whose value is an instance. `object` is an identifier, such as `av:10`, not a name. `priorities` lists 1 to 16 write priorities. An agent can write or relinquish the present-value of these objects at these priorities, and nothing else. |
+| `mcp.writable` | What an agent may change through `bacnet mcp --allow-write`: a list of at most 1000 `{ device, object, priorities }`. `device` is an instance, or a device alias whose value is an instance. `object` is an identifier, such as `av:10`, not a name. `priorities` lists 1 to 16 write priorities. Leave it out for an object without a priority array: the agent then writes it without a priority. An agent can write or relinquish the present-value of these objects at these priorities, and nothing else. |
 
 Rules of the file:
 

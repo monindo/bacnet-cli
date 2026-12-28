@@ -135,6 +135,12 @@ final class FileTransfer {
      */
     static Content read(Context context, DeviceIdentifier device, ObjectIdentifier file, boolean record,
             long maxBytes) throws BACnetException, InterruptedException {
+        return read(context, device, file, record, maxBytes, () -> { });
+    }
+
+    /** The same; {@code before} runs before each request, and can throw to stop the copy. */
+    static Content read(Context context, DeviceIdentifier device, ObjectIdentifier file, boolean record,
+            long maxBytes, Runnable before) throws BACnetException, InterruptedException {
         Session session = context.session();
         if (record) {
             List<byte[]> records = new ArrayList<>();
@@ -142,6 +148,7 @@ final class FileTransfer {
             long start = 0;
             while (true) {
                 FileRecordResult r;
+                before.run();
                 try {
                     r = session.await(session.client().atomicReadFileRecords(device, file, start,
                             RECORDS_PER_REQUEST));
@@ -170,6 +177,7 @@ final class FileTransfer {
         long position = 0;
         while (true) {
             FileStreamResult r;
+            before.run();
             try {
                 r = session.await(session.client().atomicReadFile(device, file, position, chunk));
             } catch (BACnetErrorException e) {
@@ -207,9 +215,16 @@ final class FileTransfer {
      */
     static String write(Context context, DeviceIdentifier device, ObjectIdentifier file, Content content)
             throws BACnetException, InterruptedException {
+        return write(context, device, file, content, () -> { });
+    }
+
+    /** The same; {@code before} runs before each request, and can throw to stop the copy. */
+    static String write(Context context, DeviceIdentifier device, ObjectIdentifier file, Content content,
+            Runnable before) throws BACnetException, InterruptedException {
         Session session = context.session();
         String note = null;
         PropertyIdentifier size = content.record() ? PropertyIdentifier.RECORD_COUNT : PropertyIdentifier.FILE_SIZE;
+        before.run();
         try {
             session.await(session.client().writeProperty(device, file, PropertyReference.of(size),
                     new BACnetValue.Unsigned(0)));
@@ -226,23 +241,32 @@ final class FileTransfer {
             note = "the device does not empty the file (" + Reads.errorText(e.error()) + "); the new content is as "
                     + "long as the file or longer and replaces all of it";
         }
+        put(context, device, file, content, before);
+        return note;
+    }
+
+    /** Writes the content from the start of the file, and does not empty the file before. */
+    static void put(Context context, DeviceIdentifier device, ObjectIdentifier file, Content content, Runnable before)
+            throws BACnetException, InterruptedException {
+        Session session = context.session();
         if (content.record()) {
             long start = 0;
             List<byte[]> records = content.records();
             for (int i = 0; i < records.size(); i += RECORDS_PER_REQUEST) {
+                before.run();
                 List<byte[]> part = records.subList(i, Math.min(records.size(), i + RECORDS_PER_REQUEST));
                 session.await(session.client().atomicWriteFileRecords(device, file, start, part));
                 start += part.size();
             }
-            return note;
+            return;
         }
         int chunk = chunk(context, device);
         byte[] octets = content.octets();
         for (int pos = 0; pos < octets.length; pos += chunk) {
+            before.run();
             byte[] part = java.util.Arrays.copyOfRange(octets, pos, Math.min(octets.length, pos + chunk));
             session.await(session.client().atomicWriteFile(device, file, pos, part));
         }
-        return note;
     }
 
     /** The local JSON form of records. */

@@ -180,7 +180,7 @@ public final class AuditCommand extends BaseCommand {
                 for (int i = chosen.size() - 1; i >= 0; i--) {
                     Map<String, Object> m = chosen.get(i);
                     t.row(text(m.get("time")), shortSession(text(m.get("session"))), text(m.get("command")),
-                            text(m.get("device")), Text.oneLine(request(m)), text(m.get("result")));
+                            text(m.get("device") != null ? m.get("device") : m.get("target")), Text.oneLine(request(m)), text(m.get("result")));
                 }
                 context.print(t.render());
             }

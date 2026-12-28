@@ -184,7 +184,9 @@ public final class AuditHealthCommand extends BaseCommand {
             targets.addAll(set);
         }
         int failed = 0;
+        int step = 0;
         for (DeviceIdentifier dev : targets) {
+            context.host().progress().step("device", step++, targets.size());
             Measure m = measure(measures, dev.instance());
             try {
                 check(context, dev, m, slowLimit, driftLimit, findings);

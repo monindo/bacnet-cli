@@ -2,8 +2,13 @@ package com.monindo.protocol.bacnet.cli.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.monindo.protocol.bacnet.BACnetValue;
+import com.monindo.protocol.bacnet.ObjectIdentifier;
+import com.monindo.protocol.bacnet.ObjectType;
+import com.monindo.protocol.bacnet.PropertyIdentifier;
 import com.monindo.protocol.bacnet.cli.CliRun;
 import com.monindo.protocol.bacnet.cli.Main;
+import com.monindo.protocol.bacnet.cli.ScriptedDevice;
 import com.monindo.protocol.bacnet.cli.TestSite;
 import com.monindo.protocol.bacnet.cli.json.Json;
 import java.io.PrintWriter;
@@ -157,6 +162,40 @@ class McpWriteTest {
         assertThat(lines).allMatch(l -> l.contains("\"via\":\"mcp\"") && l.contains("\"site\":\"plant\""));
         assertThat(lines.get(0)).contains("\"command\":\"write\"", "\"priority\":8", "\"result\":\"ok\"");
         assertThat(lines.get(2)).contains("\"command\":\"relinquish\"");
+    }
+
+    @Test
+    void anObjectWithoutAPriorityArrayIsWrittenWithoutAPriority() throws Exception {
+        ObjectIdentifier av2 = ObjectIdentifier.of(ObjectType.ANALOG_VALUE, 2);
+        ObjectIdentifier av3 = ObjectIdentifier.of(ObjectType.ANALOG_VALUE, 3);
+        ScriptedDevice device = site.addScripted(1009, (byte) 9);
+        device.put(av2, PropertyIdentifier.PRESENT_VALUE, new BACnetValue.Real(5f));
+        device.put(av3, PropertyIdentifier.PRESENT_VALUE, new BACnetValue.Real(5f));
+        device.put(av3, PropertyIdentifier.PRIORITY_ARRAY, new BACnetValue.Unsigned(0)); // not an array of 16 slots
+        profile("default-priority: 8\n" + PROFILE + "    - { device: 6001, object: bo:1 }\n"
+                + "    - { device: 1009, object: av:2 }\n    - { device: 1009, object: av:3 }\n");
+        try (McpTestClient c = mcp("--allow-write")) {
+            c.initialize();
+            assertThat(c.err()).contains("device 1009 analog-value,2 without a priority");
+            Map<String, Object> r = c.call("write", Map.of("device", "1009", "object", "av:2", "value", "7"));
+            assertThat(r).as(String.valueOf(r)).containsEntry("isError", false);
+            assertThat(device.get(av2, PropertyIdentifier.PRESENT_VALUE)).isEqualTo(new BACnetValue.Real(7f));
+
+            r = c.call("write", Map.of("device", "1009", "object", "av:2", "value", "8", "priority", 8L));
+            assertThat(text(r)).contains("exit code 5", "write it without a priority", "Nothing was sent");
+            r = c.call("relinquish", Map.of("device", "1009", "object", "av:2", "priority", 8L));
+            assertThat(r).containsEntry("isError", true);
+            r = c.call("write", Map.of("device", "1009", "object", "av:3", "value", "8"));
+            assertThat(text(r)).contains("exit code 5", "the device did not say that it has none");
+            assertThat(device.get(av3, PropertyIdentifier.PRESENT_VALUE)).isEqualTo(new BACnetValue.Real(5f));
+
+            r = c.call("write", Map.of("device", "6001", "object", "bo:1", "value", "active"));
+            assertThat(text(r)).as("commandable: never slot 16").contains("exit code 5", "has a priority array");
+            r = c.call("write", Map.of("device", "6001", "object", "ao:1", "value", "42"));
+            assertThat(text(r)).as("never the default of the site").contains("exit code 5", "give a priority");
+            assertThat(presentValue()).doesNotContain("42");
+        }
+        assertThat(audit()).singleElement().asString().contains("\"priority\":null", "\"via\":\"mcp\"");
     }
 
     @Test

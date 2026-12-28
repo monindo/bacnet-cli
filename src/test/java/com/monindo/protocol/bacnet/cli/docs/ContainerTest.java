@@ -41,7 +41,7 @@ class ContainerTest {
     @Test
     void theBaseImageIsPinnedAndTheBuildDownloadsNothingElse() throws IOException {
         assertThat(all("FROM")).singleElement().asString()
-                .matches("eclipse-temurin:21-jre-noble@sha256:[0-9a-f]{64}");
+                .matches("eclipse-temurin:21-jre-jammy@sha256:[0-9a-f]{64}");
         assertThat(all("COPY")).containsExactly("--chmod=0644 bacnet.jar /opt/bacnet/bacnet.jar");
         assertThat(all("ADD")).isEmpty();
         // A "# syntax=" line downloads a builder.
@@ -71,7 +71,7 @@ class ContainerTest {
                 LABEL + "version=\"$VERSION\"",
                 LABEL + "revision=\"$REVISION\"",
                 LABEL + "created=\"$CREATED\"",
-                LABEL + "base.name=\"docker.io/library/eclipse-temurin:21-jre-noble\""));
+                LABEL + "base.name=\"docker.io/library/eclipse-temurin:21-jre-jammy\""));
     }
 
     /** A configuration, without its state directory: that one exists in the image only. */

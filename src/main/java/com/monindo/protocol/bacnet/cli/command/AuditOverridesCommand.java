@@ -107,7 +107,9 @@ public final class AuditOverridesCommand extends BaseCommand {
         List<Finding> findings = new ArrayList<>();
         List<Object> errors = new ArrayList<>();
         int checked = 0;
+        int step = 0;
         for (DeviceIdentifier dev : targets) {
+            context.host().progress().step("device", step++, targets.size());
             try {
                 checked += scan(dev, max, flag, findings);
             } catch (BACnetException e) {

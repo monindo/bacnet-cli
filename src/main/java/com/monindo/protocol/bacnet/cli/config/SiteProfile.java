@@ -120,7 +120,8 @@ public record SiteProfile(String name, Optional<Network> network, Optional<Forei
      *
      * @param device the device: an instance, or a device alias of the profile whose value is an instance
      * @param object the object identifier, such as {@code av:10} or {@code analog-value,10}; not a name
-     * @param priorities the write priorities, 1 to 16, without repeats
+     * @param priorities the write priorities, 1 to 16, without repeats; empty when the entry has no such key: the
+     *        object has no priority array, and an agent writes it without a priority
      * @param where the place of the entry in the file, {@code file:line:column}, for the messages
      */
     public record WriteGrant(String device, String object, List<Integer> priorities, String where) {
@@ -208,9 +209,11 @@ public record SiteProfile(String name, Optional<Network> network, Optional<Forei
     private static WriteGrant writeGrant(YamlMap w) {
         String device = w.text("device").orElseThrow(() -> w.error("mcp.writable: the key 'device' is missing"));
         String object = w.text("object").orElseThrow(() -> w.error("mcp.writable: the key 'object' is missing"));
+        boolean without = !w.keys().contains("priorities");
         List<YamlValue> given = w.list("priorities");
-        if (given.isEmpty() || given.size() > 16) {
-            throw w.error("mcp.writable: 'priorities' lists 1 to 16 write priorities, such as [8]");
+        if (!without && given.isEmpty() || given.size() > 16) {
+            throw w.error("mcp.writable: 'priorities' lists 1 to 16 write priorities, such as [8]; leave the key out "
+                    + "for an object without a priority array");
         }
         List<Integer> priorities = new ArrayList<>();
         for (YamlValue p : given) {
@@ -310,7 +313,7 @@ public record SiteProfile(String name, Optional<Network> network, Optional<Forei
     }
 
     /** A reference to a secret: {@code { file: path }}, {@code { env: NAME }} or {@code { prompt: true }}. */
-    static SecretReference secretReference(YamlMap m) {
+    public static SecretReference secretReference(YamlMap m) {
         Optional<String> file = m.text("file");
         Optional<String> env = m.text("env");
         Optional<Boolean> prompt = m.bool("prompt");

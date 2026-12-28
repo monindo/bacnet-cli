@@ -68,6 +68,8 @@ give `--priority` each time:
 bacnet --bind 192.0.2.10 site add plant --default-priority 8 --force
 ```
 
+`write` does not send this priority for a property without a priority array.
+
 ## Make a site read-only
 
 On a site where you only survey, lock the profile:

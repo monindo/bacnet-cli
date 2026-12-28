@@ -76,6 +76,22 @@ class BackupCommandTest {
     }
 
     @Test
+    void aDeviceThatIsSilentForLongAfterEndRestoreIsAwaited() throws Exception {
+        Path set = dir.resolve("set");
+        assertThat(site.run("--yes", "backup", "6003", "--dir", set.toString()).code()).isZero();
+        java.util.concurrent.atomic.AtomicInteger silent = new java.util.concurrent.atomic.AtomicInteger();
+        device.onRead(p -> {
+            if (device.received.contains("reinit 5 with password") && silent.getAndIncrement() < 5) {
+                throw new IllegalStateException("the device restarts"); // the client then stops asking for a time
+            }
+        });
+        CliRun r = site.run("--yes", "restore", "6003", "--dir", set.toString());
+        assertThat(r.code()).as(r.err()).isZero();
+        assertThat(silent.get()).isGreaterThan(5);
+        assertThat(JsonReader.readObject(r.out())).containsEntry("state", "idle");
+    }
+
+    @Test
     void aDeviceWithOneConfigurationFileIsBackedUpAndRestored() throws Exception {
         // A list of one element comes as that element alone: the bacnet-stack server of the lab does so.
         ScriptedDevice one = site.addScripted(6004, (byte) 4).password("s3cret")

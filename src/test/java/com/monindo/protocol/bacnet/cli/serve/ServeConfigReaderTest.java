@@ -236,7 +236,7 @@ class ServeConfigReaderTest {
             id: analog-value,1\\nname: A\\nstates: [a] | 'states' does not apply
             id: analog-value,1\\nname: A\\nvalue: 1\\nsource: {static: 2} | give 'value' or a static source
             id: trend-log,1\\nname: T | a Trend Log needs 'log'
-            id: analog-value,1\\nname: A\\nlog: {object: "analog-value,1"} | only a Trend Log takes 'log'
+            id: analog-value,1\\nname: A\\nlog: {object: "analog-value,1"} | only a Trend Log or an Event Log takes 'log'
             id: trend-log,1\\nname: T\\nvalue: 1 | 'value' does not apply
             id: trend-log,1\\nname: T\\nwritable: true | only an output or a value can be writable
             id: trend-log,1\\nname: T\\nlog: {object: "analog-value,9"} | is not an input, output or value of device 7
@@ -245,7 +245,16 @@ class ServeConfigReaderTest {
             id: trend-log,1\\nname: T\\nlog: {object: "analog-value,1", every: 1015ms} | log.every: a multiple of 10 ms
             id: trend-log,1\\nname: T\\nlog: {object: "analog-value,1", buffer: 0} | buffer: expected an integer
             id: trend-log,1\\nname: T\\nlog: {every: 1m} | the key 'object' is missing
-            id: schedule,1\\nname: S | serve publishes analog, binary and multi-state
+            id: trend-log,1\\nname: T\\nlog: {object: "analog-value,1", on-change: true, every: 1m} | not both
+            id: trend-log,1\\nname: T\\nlog: {object: "analog-value,1", on-change: false} | give true, or the smallest
+            id: trend-log,1\\nname: T\\nlog: {object: "analog-value,1", on-change: -1} | log.on-change: expected a number
+            id: trend-log-multiple,1\\nname: T | needs 'log'
+            id: trend-log-multiple,1\\nname: T\\nlog: {objects: []} | give 'objects', 1 to 32
+            id: trend-log-multiple,1\\nname: T\\nlog: {objects: ["analog-value,9"]} | log.objects: analog-value,9 is not an
+            id: trend-log-multiple,1\\nname: T\\nlog: {objects: ["av:1", "analog-value,1"]} | is given twice
+            id: trend-log-multiple,1\\nname: T\\nlog: {objects: ["analog-value,1"], on-change: true} | records at an interval
+            id: loop,1\\nname: L | serve publishes analog, binary and multi-state
+            id: schedule,1\\nname: S | a Schedule object needs 'schedule'
             id: nothing\\nname: S | id:
             name: S | the key 'id' is missing
             id: analog-value,1 | the key 'name' is missing
@@ -308,8 +317,8 @@ class ServeConfigReaderTest {
                 + "log: { object: analog-value,1, every: 60s }")), "put the identifier in quotes");
         ServeConfig c = parse(device(object("id: analog-value,1\nname: A") + object("id: trend-log,1\nname: T\n"
                 + "log: { object: av:1, every: 60s }")));
-        assertThat(c.devices().get(0).objects().get(1).log().orElseThrow().object())
-                .isEqualTo(new ObjectIdentifier(ObjectType.ANALOG_VALUE, 1));
+        assertThat(c.devices().get(0).objects().get(1).log().orElseThrow().objects())
+                .containsExactly(new ObjectIdentifier(ObjectType.ANALOG_VALUE, 1));
         refused("device: {instance: 1, name: X}\nobjects:\n  - {id: analog-value,1, name: A}\n",
                 "put the identifier in quotes");
     }

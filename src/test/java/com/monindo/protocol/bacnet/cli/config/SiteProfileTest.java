@@ -107,6 +107,9 @@ class SiteProfileTest {
         bad("mcp:\n  writable:\n    - device: a\n      priorities: [8]\n", "the key 'object' is missing");
         bad("mcp:\n  writable:\n    - { device: a, object: av:1, priorities: [8, 8] }\n", "given twice");
         bad("mcp:\n  writable:\n    - { device: a, object: av:1, priorities: [x] }\n", "from 1 to 16");
+        bad("mcp:\n  writable:\n    - { device: a, object: av:1, priorities: }\n", "'priorities' lists 1 to 16");
+        assertThat(SiteProfile.parse("p", "mcp:\n  writable:\n    - { device: a, object: av:1 }\n", "p.yaml")
+                .agentWrites().get(0).priorities()).isEmpty();
         bad("- a\n- b\n", "");
         bad("network: !!binary aGVsbG8=\n", "tags are not allowed");
     }

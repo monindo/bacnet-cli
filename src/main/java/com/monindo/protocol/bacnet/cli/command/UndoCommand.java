@@ -120,7 +120,7 @@ public final class UndoCommand extends BaseCommand {
                 sk.put("request", AuditCommand.request(m));
                 sk.put("reason", reason.get());
                 skipped.add(sk);
-                context.note("skipped: " + AuditCommand.request(m) + " on device " + m.get("device") + ": "
+                context.note("skipped: " + AuditCommand.request(m) + (m.get("device") == null ? "" : " on device " + m.get("device")) + ": "
                         + reason.get());
             }
         }

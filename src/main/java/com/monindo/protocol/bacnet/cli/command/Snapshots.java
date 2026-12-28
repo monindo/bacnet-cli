@@ -41,7 +41,9 @@ final class Snapshots {
         Session session = context.session();
         String taken = Instant.now(context.host().clock()).truncatedTo(ChronoUnit.SECONDS).toString();
         List<Snapshot.Device> out = new ArrayList<>();
+        int step = 0;
         for (DeviceIdentifier dev : devices) {
+            context.host().progress().step("device", step++, devices.size());
             Optional<String> address = Changes.address(context, dev).map(Object::toString);
             List<ObjectIdentifier> list;
             try {

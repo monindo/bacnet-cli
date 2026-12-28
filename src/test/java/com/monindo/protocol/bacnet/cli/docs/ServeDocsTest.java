@@ -56,6 +56,7 @@ class ServeDocsTest {
                 s.filter(p -> p.toString().endsWith(".md")).sorted().forEach(pages::add);
             }
         }
+        Files.writeString(dir.resolve("manual.pdf"), "the file that the examples of File objects publish");
         int checked = 0;
         for (Path p : pages) {
             for (String yaml : configurations(Files.readString(p, StandardCharsets.UTF_8))) {

@@ -30,7 +30,7 @@ points:
 | `defaults.settle` | How long to wait for the feedback after a command, at most 1h. Default: 10s. |
 | `defaults.tolerance` | The difference allowed between a number and the expected value. Default: 0. |
 | `points[].name` | Optional. The name of the point in the reports. |
-| `points[].command` | The object to command: `device`, `object`, `property` (default `present-value`), `value`, and an optional `priority`. |
+| `points[].command` | The object to command: `device`, `object`, `property` (default `present-value`), `value`, and an optional `priority`. The object must have a priority array: the plan relinquishes the command at the end. |
 | `points[].read` | The object to read: `device`, `object`, `property`. A point has `command` or `read`, not both. |
 | `points[].expect` | The check. Without `device` and `object`, it reads the object of the point. It has `value` (and an optional `tolerance`), or `min` and `max`. A `read` point needs it. |
 | `points[].settle` | With `command`: the wait of this point. |

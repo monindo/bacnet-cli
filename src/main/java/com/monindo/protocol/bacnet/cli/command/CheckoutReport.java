@@ -31,7 +31,7 @@ record CheckoutReport(String plan, String site, Instant started, List<CheckoutCo
                         + "'unsafe-inline'\">")
                 .append("<title>Checkout report</title><style>body{font-family:sans-serif;margin:2em}table{border-"
                         + "collapse:collapse}td,th{border:1px solid #999;padding:4px 8px;text-align:left}"
-                        + ".pass{color:#060}.fail,.error{color:#a00}</style></head><body>\n");
+                        + ".pass{color:#060}.fail,.error{color:#a00}</style></head><body>\n" + SurveyReport.HEADER);
         sb.append("<h1>Checkout report</h1>\n<ul><li>Plan: ").append(SurveyReport.h(plan)).append("</li><li>Site: ")
                 .append(SurveyReport.h(site)).append("</li><li>Started: ").append(started).append("</li><li>")
                 .append(count("pass")).append(" passed, ").append(count("fail")).append(" failed, ")
@@ -54,7 +54,9 @@ record CheckoutReport(String plan, String site, Instant started, List<CheckoutCo
                     .append(r.change().priority().map(p -> p.level()).orElse(0)).append(": ")
                     .append(r.error().map(e -> "failed: " + SurveyReport.h(e)).orElse("done")).append("</li>");
         }
-        sb.append("</ul>\n</body></html>\n");
+        sb.append("</ul>\n");
+        SurveyReport.footer(sb, started);
+        sb.append("</body></html>\n");
         return sb.toString();
     }
 

@@ -10,13 +10,15 @@ import com.monindo.protocol.bacnet.cli.config.Addresses;
 import com.monindo.protocol.bacnet.cli.config.Durations;
 import com.monindo.protocol.bacnet.cli.config.Limits;
 import com.monindo.protocol.bacnet.cli.config.SecureFiles;
+import com.monindo.protocol.bacnet.cli.config.SiteProfile.SecretReference;
 import com.monindo.protocol.bacnet.cli.config.SiteProfile;
-import com.monindo.protocol.bacnet.cli.config.Yaml;
 import com.monindo.protocol.bacnet.cli.config.Yaml.YamlMap;
 import com.monindo.protocol.bacnet.cli.config.Yaml.YamlValue;
+import com.monindo.protocol.bacnet.cli.config.Yaml;
 import com.monindo.protocol.bacnet.cli.output.Names;
 import com.monindo.protocol.bacnet.cli.output.Text;
 import com.monindo.protocol.bacnet.cli.resolve.ObjectNames;
+import com.monindo.protocol.bacnet.cli.resolve.Recipients;
 import com.monindo.protocol.bacnet.cli.resolve.ValueParser;
 import com.monindo.protocol.bacnet.cli.serve.ServeConfig.Bounds;
 import com.monindo.protocol.bacnet.cli.serve.ServeConfig.Device;
@@ -27,6 +29,9 @@ import com.monindo.protocol.bacnet.cli.serve.ServeConfig.Parse;
 import com.monindo.protocol.bacnet.cli.serve.ServeConfig.Point;
 import com.monindo.protocol.bacnet.cli.serve.ServeConfig.Source;
 import com.monindo.protocol.bacnet.cli.sim.Generator;
+import com.monindo.protocol.bacnet.server.TimeMaster;
+import com.monindo.protocol.bacnet.type.Address;
+import com.monindo.protocol.bacnet.type.Recipient;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.URI;
@@ -102,7 +107,7 @@ public final class ServeConfigReader {
                 throw root.error("'devices' needs a 'gateway' section; one device takes 'device' and 'objects'");
             }
             YamlMap d = root.map("device").orElseThrow(() -> root.error("the key 'device' is missing"));
-            devices.add(device(d, root.list("objects"), root));
+            devices.add(device(d, root.list("objects"), root, gateway));
         } else {
             if (root.has("device") || root.has("objects")) {
                 throw root.error("with a 'gateway', give each device and its objects under 'devices'");
@@ -119,7 +124,7 @@ public final class ServeConfigReader {
             for (YamlValue v : items) {
                 YamlMap entry = v.map();
                 YamlMap d = entry.map("device").orElseThrow(() -> entry.error("the key 'device' is missing"));
-                Device device = device(d, entry.list("objects"), entry);
+                Device device = device(d, entry.list("objects"), entry, gateway);
                 entry.noOtherKeys();
                 if (!instances.add(device.instance())) {
                     throw d.error("device " + device.instance() + " is given twice, or is the gateway");
@@ -134,18 +139,21 @@ public final class ServeConfigReader {
         Optional<YamlMap> writes = root.map("writes");
         boolean allowSecureConnect = writes.flatMap(w -> w.bool("allow-secure-connect")).orElse(false);
         writes.ifPresent(w -> {
-            List<YamlValue> from = w.list("allow-from");
-            if (from.size() > Limits.MAX_ALLOW_WRITE) {
-                throw w.error("writes.allow-from: at most " + Limits.MAX_ALLOW_WRITE + " addresses");
-            }
-            for (YamlValue v : from) {
-                InetAddress a = literal(v);
-                if (!allowFrom.contains(a)) {
-                    allowFrom.add(a);
-                }
-            }
+            allowFrom.addAll(addresses(w, "writes", "allow-from"));
             w.noOtherKeys();
         });
+        ServeConfig.AlarmAccess alarms = root.map("alarms").map(ServeConfigReader::alarmAccess)
+                .orElse(ServeConfig.AlarmAccess.NONE);
+        ServeConfig.ObjectManagement management = root.map("object-management").map(m -> {
+            ServeConfig.ObjectManagement o = new ServeConfig.ObjectManagement(
+                    addresses(m, "object-management", "allow-from"),
+                    m.bool("allow-secure-connect").orElse(false),
+                    m.integer("max-objects", 1, Limits.MAX_SERVE_CREATED).orElse(Limits.SERVE_CREATED));
+            m.noOtherKeys();
+            return o;
+        }).orElse(ServeConfig.ObjectManagement.NONE);
+        ServeConfig.DeviceControl control = root.map("device-control").map(this::control)
+                .orElse(ServeConfig.DeviceControl.NONE);
         Optional<Path> stateDir = root.value("state-dir").map(v -> {
             Path dir = base.resolve(v.text()).normalize();
             if (!Files.isDirectory(dir)) {
@@ -156,19 +164,83 @@ public final class ServeConfigReader {
         Bounds bounds = root.map("limits").map(this::bounds).orElse(Bounds.DEFAULT);
         root.noOtherKeys();
         ServeConfig config = new ServeConfig(file, gateway, devices, network, fd, sc, allowFrom,
-                allowSecureConnect, stateDir, bounds);
+                allowSecureConnect, alarms, management, control, stateDir, bounds);
         for (Device d : devices) {
+            long kept = d.objects().stream().mapToLong(ServeConfigReader::kept).sum();
+            if (stateDir.isPresent() && kept > Limits.STATE_CONTENT_BYTES) {
+                throw root.error("device " + d.instance() + ": with 'state-dir', the logs and the writable files "
+                        + "can need " + kept + " bytes, more than the " + Limits.STATE_CONTENT_BYTES
+                        + " of its state file. Give fewer logs, or a smaller 'buffer' or 'max-size'");
+            }
             ServedObjects.build(d);
         }
         return config;
     }
 
-    private static InetAddress literal(YamlValue v) {
-        try {
-            return Addresses.literal(v.text(), "writes.allow-from");
-        } catch (CliException e) {
-            throw v.error("writes.allow-from: '" + Text.escape(v.text()) + "' is not an IP address");
+    /** The most bytes that the state file needs for the content of an object. */
+    private static long kept(Point p) {
+        return p.id().type().equals(ObjectType.EVENT_LOG) ? Limits.STATE_LOG_BYTES
+                : p.log().isPresent() ? Math.min(Limits.STATE_LOG_BYTES,
+                        (long) p.log().get().buffer() * p.log().get().objects().size()
+                                * Limits.STATE_TREND_RECORD_BYTES)
+                : p.writable() ? p.content().map(c -> (long) c.maxSize()).orElse(0L) : 0;
+    }
+
+    private ServeConfig.DeviceControl control(YamlMap m) {
+        List<InetAddress> from = addresses(m, "device-control", "allow-from");
+        boolean secureConnect = m.bool("allow-secure-connect").orElse(false);
+        Optional<SecretReference> password = m.map("password").map(s -> switch (SiteProfile.secretReference(s)) {
+            case SecretReference.FromFile f -> new SecretReference.FromFile(base.resolve(f.path()).normalize()
+                    .toString());
+            case SecretReference.FromEnv e -> e;
+            case SecretReference.FromPrompt p -> throw s.error("device-control.password: give { file: <path> } or "
+                    + "{ env: <NAME> }: serve starts again without a person");
+        });
+        m.noOtherKeys();
+        return new ServeConfig.DeviceControl(from, secureConnect, password);
+    }
+
+    private ServeConfig.Content content(YamlMap m, ObjectIdentifier id, boolean writable) {
+        Optional<Path> path = m.text("path").map(t -> base.resolve(t).normalize());
+        if (path.isEmpty() && !writable) {
+            throw m.error(id + ": the key 'path' is missing; only a writable file can start empty");
         }
+        Optional<String> type = m.text("type");
+        int max = m.integer("max-size", 1, Limits.SERVE_FILE_BYTES).orElse(Limits.SERVE_FILE_BYTES);
+        m.noOtherKeys();
+        return new ServeConfig.Content(path, type, max);
+    }
+
+    private static List<InetAddress> addresses(YamlMap m, String section, String key) {
+        String name = section + "." + key;
+        List<YamlValue> items = m.list(key);
+        if (items.size() > Limits.MAX_ALLOW_WRITE) {
+            throw m.error(name + ": at most " + Limits.MAX_ALLOW_WRITE + " addresses");
+        }
+        List<InetAddress> out = new ArrayList<>();
+        for (YamlValue v : items) {
+            InetAddress a = literal(v, name);
+            if (!out.contains(a)) {
+                out.add(a);
+            }
+        }
+        return out;
+    }
+
+    private static InetAddress literal(YamlValue v, String name) {
+        try {
+            return Addresses.literal(v.text(), name);
+        } catch (CliException e) {
+            throw v.error(name + ": '" + Text.escape(v.text()) + "' is not an IP address");
+        }
+    }
+
+    private static ServeConfig.AlarmAccess alarmAccess(YamlMap m) {
+        ServeConfig.AlarmAccess a = new ServeConfig.AlarmAccess(addresses(m, "alarms", "acknowledge-from"),
+                m.bool("acknowledge-secure-connect").orElse(false), addresses(m, "alarms", "recipients-from"),
+                m.bool("recipients-secure-connect").orElse(false));
+        m.noOtherKeys();
+        return a;
     }
 
     private Gateway gateway(YamlMap m) {
@@ -192,12 +264,69 @@ public final class ServeConfigReader {
         return v.getAsInt();
     }
 
-    private Device device(YamlMap d, List<YamlValue> items, YamlMap holder) {
+    /** The {@code time-master} section of a device. Each recipient is explicit: nothing is sent by default. */
+    private static ServeConfig.TimeMasterSpec timeMaster(YamlMap m, int instance, Optional<Gateway> gateway) {
+        if (!m.has("every")) {
+            throw m.error("time-master: the key 'every' is missing");
+        }
+        Duration every = minutes(m, "every", Duration.ofMinutes(1), Limits.MAX_SERVE_TIME_INTERVAL);
+        Optional<Duration> align = m.has("align")
+                ? Optional.of(minutes(m, "align", Duration.ZERO, Duration.ofDays(1))) : Optional.empty();
+        if (align.isPresent() && Duration.ofDays(1).toMinutes() % every.toMinutes() != 0) {
+            throw m.error("time-master: 'align' needs an interval that divides a day, such as 15m, 1h or 1d");
+        }
+        List<Recipient> local = timeRecipients(m, "recipients", instance, gateway);
+        List<Recipient> utc = timeRecipients(m, "utc-recipients", instance, gateway);
+        if (local.isEmpty() && utc.isEmpty()) {
+            throw m.error("time-master: give 'recipients' or 'utc-recipients'");
+        }
+        m.noOtherKeys();
+        return new ServeConfig.TimeMasterSpec(every, align, local, utc);
+    }
+
+    private static Duration minutes(YamlMap m, String key, Duration min, Duration max) {
+        Duration d = duration(m, key, min, min, max);
+        if (d.toSecondsPart() != 0 || d.toMillisPart() != 0) {
+            throw m.error("time-master." + key + ": give whole minutes");
+        }
+        return d;
+    }
+
+    private static List<Recipient> timeRecipients(YamlMap m, String key, int instance, Optional<Gateway> gateway) {
+        List<YamlValue> items = m.list(key);
+        if (items.size() > Limits.SERVE_TIME_RECIPIENTS) {
+            throw m.error("time-master." + key + ": at most " + Limits.SERVE_TIME_RECIPIENTS + " recipients");
+        }
+        List<Recipient> out = new ArrayList<>();
+        for (YamlValue v : items) {
+            Recipient r = v.text().strip().equals("broadcast") ? TimeMaster.LOCAL_BROADCAST : Recipients.parse(v.text())
+                    .orElseThrow(() -> v.error("time-master." + key + ": give broadcast, " + Recipients.FORMS));
+            if (!r.equals(TimeMaster.LOCAL_BROADCAST) && Recipients.isBroadcast(r)) {
+                throw v.error("time-master." + key + ": a multicast or broadcast address; for every device of the "
+                        + "network, give broadcast");
+            }
+            if (r instanceof Recipient.OfDevice d && d.value().instance() == instance) {
+                throw v.error("time-master." + key + ": device " + instance + " is the device itself");
+            }
+            // behind a gateway, the network that the file means is the one of the gateway, not the virtual one
+            if (gateway.isPresent() && r instanceof Recipient.OfAddress a && a.value().networkNumber() == 0) {
+                r = new Recipient.OfAddress(new Address(gateway.get().network(), a.value().macAddress()));
+            }
+            if (out.contains(r)) {
+                throw v.error("time-master." + key + ": given twice");
+            }
+            out.add(r);
+        }
+        return out;
+    }
+
+    private Device device(YamlMap d, List<YamlValue> items, YamlMap holder, Optional<Gateway> gateway) {
         int instance = required(d, "instance", 0, 4_194_302);
         String name = d.text("name").orElseThrow(() -> d.error("device: the key 'name' is missing"));
         int vendor = d.integer("vendor-id", 0, 65_535).orElse(999);
         Optional<String> description = d.text("description");
         Optional<String> location = d.text("location");
+        Optional<ServeConfig.TimeMasterSpec> time = d.map("time-master").map(t -> timeMaster(t, instance, gateway));
         d.noOtherKeys();
         if (items.isEmpty()) {
             throw holder.error("device " + instance + ": 'objects' is empty");
@@ -219,18 +348,31 @@ public final class ServeConfigReader {
             }
             points.add(p);
         }
-        Device device = new Device(instance, name, vendor, description, location, points);
+        Device device = new Device(instance, name, vendor, description, location, time, points);
+        EventSpecReader.check(device);
+        ScheduleSpecReader.check(device);
         for (Point p : points) {
             if (p.log().isPresent()) {
-                ObjectIdentifier logged = p.log().get().object();
-                Optional<Point> target = device.object(logged);
-                if (target.isEmpty() || target.get().trendLog()) {
-                    throw new CliException(ExitCode.USAGE, p.where() + ": log.object: " + logged + " is not an "
-                            + "input, output or value of device " + instance);
-                }
+                logged(p, p.log().get(), device);
             }
         }
         return device;
+    }
+
+    /** Checks that each logged object has a value to log. */
+    private static void logged(Point p, Log log, Device device) {
+        String key = p.id().type().equals(ObjectType.TREND_LOG) ? "log.object: " : "log.objects: ";
+        for (ObjectIdentifier id : log.objects()) {
+            Optional<Point> target = device.object(id);
+            if (target.isEmpty() || !target.get().hasValue()) {
+                throw new CliException(ExitCode.USAGE, p.where() + ": " + key + id + " is not an input, output or "
+                        + "value of device " + device.instance());
+            }
+            if (log.when() instanceof ServeConfig.OnChange c && c.increment().isPresent() && !target.get().analog()) {
+                throw new CliException(ExitCode.USAGE, p.where() + ": log.on-change: " + id + " is not an analog "
+                        + "object: give true");
+            }
+        }
     }
 
     private Point point(YamlMap m, String where) {
@@ -242,11 +384,16 @@ public final class ServeConfigReader {
         boolean binary = isOneOf(id, ObjectType.BINARY_INPUT, ObjectType.BINARY_OUTPUT, ObjectType.BINARY_VALUE);
         boolean multi = isOneOf(id, ObjectType.MULTI_STATE_INPUT, ObjectType.MULTI_STATE_OUTPUT,
                 ObjectType.MULTI_STATE_VALUE);
-        boolean log = id.type().equals(ObjectType.TREND_LOG);
-        if (!analog && !binary && !multi && !log) {
-            throw m.error(id + ": serve publishes analog, binary and multi-state inputs, outputs and values, and "
-                    + "Trend Logs");
+        boolean log = isOneOf(id, ObjectType.TREND_LOG, ObjectType.TREND_LOG_MULTIPLE);
+        boolean events = EventSpecReader.isEventObject(id.type());
+        boolean file = id.type().equals(ObjectType.FILE);
+        boolean schedules = ScheduleSpecReader.isScheduleObject(id.type());
+        if (!analog && !binary && !multi && !log && !events && !file && !schedules) {
+            throw m.error(id + ": serve publishes analog, binary and multi-state inputs, outputs and values, Files, "
+                    + "Trend Logs, Trend Logs Multiple, Schedules, Calendars, Notification Classes, Event Enrollments, Event Logs, "
+                    + "Notification Forwarders and Alert Enrollments");
         }
+        boolean noValue = log || events || file || schedules;
         boolean input = isOneOf(id, ObjectType.ANALOG_INPUT, ObjectType.BINARY_INPUT, ObjectType.MULTI_STATE_INPUT);
         boolean output = isOneOf(id, ObjectType.ANALOG_OUTPUT, ObjectType.BINARY_OUTPUT,
                 ObjectType.MULTI_STATE_OUTPUT);
@@ -281,11 +428,16 @@ public final class ServeConfigReader {
             throw m.error(id + ": give 'active-text' and 'inactive-text' together");
         }
         Shape shape = new Shape(id, analog, binary, multi, states, active, inactive);
-        Optional<BACnetValue> value = log ? forbidden(m, id, "value", Optional.empty())
+        Optional<BACnetValue> value = noValue ? forbidden(m, id, "value", Optional.empty())
                 : m.value("value").map(v -> shape.value(v, v.text()));
         boolean writable = m.bool("writable").orElse(false);
-        if (writable && (input || log)) {
-            throw m.error(id + ": only an output or a value can be writable");
+        if (writable && (input || noValue && !file && !schedules)) {
+            throw m.error(id + ": only an output or a value can be writable, or a File, a Schedule or a Calendar "
+                    + "object");
+        }
+        if (file || schedules) {
+            forbidden(m, id, "priorities", null);
+            forbidden(m, id, "on-write", null);
         }
         Set<Integer> priorities = new LinkedHashSet<>();
         for (YamlValue v : m.list("priorities")) {
@@ -295,7 +447,7 @@ public final class ServeConfigReader {
             throw m.error(id + ": 'priorities' needs 'writable: true'");
         }
         Optional<Source> source = m.map("source").map(s -> source(s, shape));
-        if (source.isPresent() && (output || writable || log)) {
+        if (source.isPresent() && (output || writable || noValue)) {
             throw m.error(id + ": a source gives the value of an input or of a value that is not writable");
         }
         if (value.isPresent() && source.filter(ServeConfig.Static.class::isInstance).isPresent()) {
@@ -311,20 +463,26 @@ public final class ServeConfigReader {
         if (onWrite.isPresent() && !writable) {
             throw m.error(id + ": 'on-write' needs 'writable: true'");
         }
-        Optional<Log> logSpec = m.map("log").map(this::log);
+        boolean eventLog = id.type().equals(ObjectType.EVENT_LOG);
+        Optional<Log> logSpec = eventLog ? Optional.empty() : m.map("log")
+                .map(s -> log(s, id.type().equals(ObjectType.TREND_LOG_MULTIPLE)));
         if (log != logSpec.isPresent()) {
-            throw m.error(log ? id + ": a Trend Log needs 'log'" : id + ": only a Trend Log takes 'log'");
+            throw m.error(log ? id + ": a Trend Log needs 'log'" : id + ": only a Trend Log or an Event Log takes 'log'");
         }
+        Optional<ServeConfig.Content> content = file ? Optional.of(content(m.map("file").orElseThrow(() -> m.error(id
+                + ": a File object needs 'file'")), id, writable)) : forbidden(m, id, "file", Optional.empty());
+        Optional<EventSpec> event = EventSpecReader.read(m, shape, output);
+        Optional<ScheduleSpec> schedule = ScheduleSpecReader.read(m, id);
         m.noOtherKeys();
         return new Point(id, name, description, units, cov, min, max, states, active, inactive, value, writable,
-                priorities, source, onWrite, logSpec, where);
+                priorities, source, onWrite, logSpec, content, event, schedule, where);
     }
 
     /**
      * An object identifier of the file. In a map written as {@code {…}}, YAML splits {@code analog-input,1} at the
      * comma: the message then says to put it in quotes.
      */
-    private static ObjectIdentifier identifier(YamlMap m, String key, String text) {
+    static ObjectIdentifier identifier(YamlMap m, String key, String text) {
         try {
             return ObjectNames.identifier(text);
         } catch (CliException e) {
@@ -367,7 +525,7 @@ public final class ServeConfigReader {
                         + "such as degrees-celsius, or its number"));
     }
 
-    private static float real(YamlValue v, String key, float min, float max) {
+    static float real(YamlValue v, String key, float min, float max) {
         String t = v.text().strip();
         if (ValueParser.decimal(t)) {
             double d = Double.parseDouble(t);
@@ -389,7 +547,7 @@ public final class ServeConfigReader {
         throw v.error(key + ": expected a number");
     }
 
-    private static int integer(YamlValue v, String key, int min, int max) {
+    static int integer(YamlValue v, String key, int min, int max) {
         String t = v.text().strip();
         if (!t.isEmpty() && t.length() <= 10 && t.chars().allMatch(c -> c >= '0' && c <= '9')) {
             long n = Long.parseLong(t);
@@ -400,7 +558,7 @@ public final class ServeConfigReader {
         throw v.error(key + ": expected an integer from " + min + " to " + max);
     }
 
-    private static Duration duration(YamlMap m, String key, Duration byDefault, Duration min, Duration max) {
+    static Duration duration(YamlMap m, String key, Duration byDefault, Duration min, Duration max) {
         Optional<YamlValue> v = m.value(key);
         if (v.isEmpty()) {
             return byDefault;
@@ -551,17 +709,53 @@ public final class ServeConfigReader {
         return new OnWrite(argv, timeout, keep);
     }
 
-    private Log log(YamlMap m) {
-        YamlValue o = m.value("object").orElseThrow(() -> m.error("log: the key 'object' is missing"));
-        ObjectIdentifier object = identifier(m, "log.object", o.text());
+    private Log log(YamlMap m, boolean multiple) {
+        List<ObjectIdentifier> objects = new ArrayList<>();
+        if (multiple) {
+            for (YamlValue v : m.list("objects")) {
+                ObjectIdentifier o = identifier(m, "log.objects", v.text());
+                if (objects.contains(o)) {
+                    throw v.error("log.objects: " + o + " is given twice");
+                }
+                objects.add(o);
+            }
+            if (objects.isEmpty() || objects.size() > Limits.SERVE_LOG_MEMBERS) {
+                throw m.error("log: give 'objects', 1 to " + Limits.SERVE_LOG_MEMBERS + " inputs, outputs or values");
+            }
+        } else {
+            objects.add(identifier(m, "log.object", m.value("object").orElseThrow(() -> m.error("log: the key "
+                    + "'object' is missing")).text()));
+        }
+        ServeConfig.LogWhen when = m.has("on-change") ? onChange(m, multiple) : logEvery(m);
+        int buffer = m.value("buffer").map(v -> integer(v, "buffer", 1, Limits.MAX_SERVE_LOG_BUFFER))
+                .orElse(Limits.SERVE_LOG_BUFFER);
+        m.noOtherKeys();
+        return new Log(objects, when, buffer);
+    }
+
+    private static ServeConfig.LogWhen onChange(YamlMap m, boolean multiple) {
+        YamlValue v = m.value("on-change").orElseThrow();
+        if (multiple) {
+            throw v.error("log.on-change: a Trend Log Multiple records at an interval: give 'every'");
+        }
+        if (m.has("every")) {
+            throw v.error("log: give 'every' or 'on-change', not both");
+        }
+        if (v.text().strip().equals("true")) {
+            return new ServeConfig.OnChange(Optional.empty());
+        }
+        if (v.text().strip().equals("false")) {
+            throw v.error("log.on-change: give true, or the smallest change of an analog value");
+        }
+        return new ServeConfig.OnChange(Optional.of(real(v, "log.on-change", 0, Float.MAX_VALUE)));
+    }
+
+    private static ServeConfig.LogWhen logEvery(YamlMap m) {
         Duration every = duration(m, "every", Duration.ofMinutes(1), Limits.MIN_SERVE_PERIOD, Duration.ofDays(1));
         if (every.toMillis() % 10 != 0) {
             throw m.error("log.every: a multiple of 10 ms");
         }
-        int buffer = m.value("buffer").map(v -> integer(v, "buffer", 1, Limits.MAX_SERVE_LOG_BUFFER))
-                .orElse(Limits.SERVE_LOG_BUFFER);
-        m.noOtherKeys();
-        return new Log(object, every, buffer);
+        return new ServeConfig.Every(every);
     }
 
     private Bounds bounds(YamlMap m) {

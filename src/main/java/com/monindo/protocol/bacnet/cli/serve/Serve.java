@@ -7,8 +7,10 @@ import com.monindo.protocol.bacnet.cli.CliException;
 import com.monindo.protocol.bacnet.cli.ExitCode;
 import com.monindo.protocol.bacnet.cli.Network;
 import com.monindo.protocol.bacnet.cli.Threads;
+import com.monindo.protocol.bacnet.cli.config.Durations;
 import com.monindo.protocol.bacnet.cli.config.Limits;
 import com.monindo.protocol.bacnet.cli.config.NetworkSettings;
+import com.monindo.protocol.bacnet.cli.config.Secrets;
 import com.monindo.protocol.bacnet.cli.http.HttpFetch;
 import com.monindo.protocol.bacnet.cli.output.EventLines;
 import com.monindo.protocol.bacnet.cli.output.Text;
@@ -28,17 +30,21 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.RecordComponent;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.LongAdder;
@@ -65,6 +71,8 @@ public final class Serve implements AutoCloseable {
     static final String MODEL_NAME = "bacnet serve";
     /** The objects of a device beyond those of the file: the Device object and its Network Port objects. */
     private static final int OWN_OBJECTS = 16;
+    /** The most characters of the password of a device. */
+    private static final int MAX_PASSWORD = 20;
     /** How the library starts the message of a start without a hub; the tests of {@code sc} hold it. */
     private static final String NO_HUB = "no BACnet/SC hub connection";
     /** The error code at the end of a BACnet/SC network error. */
@@ -74,6 +82,13 @@ public final class Serve implements AutoCloseable {
     private final EventLines eventLines;
     private final boolean anomalyReports;
     private final List<Runnable> closers = new ArrayList<>();
+    /** What closes each device, apart from the others: a client can restart one device. Guarded by {@link #reloading}. */
+    private final Map<Integer, List<Runnable>> devices = new LinkedHashMap<>();
+    private final ExecutorService restarts = Executors.newSingleThreadExecutor(Threads.daemon("bacnet-serve-restart"));
+    /** The devices that a client restarts now: one restart of a device at a time. */
+    private final Set<Integer> restarting = ConcurrentHashMap.newKeySet();
+    private final CountDownLatch stopping = new CountDownLatch(1);
+    private final LongAdder restarted = new LongAdder();
     private final Map<Integer, BACnetServer> servers = new ConcurrentHashMap<>();
     private final AtomicBoolean closed = new AtomicBoolean();
     private final ExecutorService events = Executors.newSingleThreadExecutor(Threads.daemon("bacnet-serve-events"));
@@ -88,6 +103,14 @@ public final class Serve implements AutoCloseable {
     private volatile boolean hubAbsent;
     private Writes writes;
     private Feeds feeds;
+    /** Makes and starts the node and the server of one device. */
+    private Starter starter;
+
+    /** Makes and starts the node and the server of one device. */
+    @FunctionalInterface
+    private interface Starter {
+        BACnetNode start(Device d, ServeConfig c) throws HubAbsentException;
+    }
 
     private Serve(ServeConfig config, Consumer<String> out, boolean anomalyReports) {
         this.config = config;
@@ -140,26 +163,28 @@ public final class Serve implements AutoCloseable {
         writes = new Writes(c, sampler, out, this::server, secure);
         closers.add(writes::close);
         feeds = new Feeds(sampler, out, this::server);
+        feeds.config(c);
         BACnetNode first;
         if (c.gateway().isEmpty()) {
-            Device d = c.devices().get(0);
-            first = node(identity(build(network, ns), d.instance(), d.name(), d.vendorId()), d);
-            device(first, d, c, b -> SecurePort.add(b, ns, OptionalInt.empty()));
+            starter = (d, x) -> device(identity(build(network, ns), d.instance(), d.name(), d.vendorId()), d, x,
+                    environment, b -> SecurePort.add(b, ns, OptionalInt.empty()));
+            first = starter.start(c.devices().get(0), c);
         } else {
             ServeConfig.Gateway g = c.gateway().get();
             VirtualNetwork virtual = VirtualNetwork.builder(g.virtualNetwork()).build();
             closers.add(virtual::close);
             first = node(identity(build(network, ns).networkNumber(g.network()).routeTo(virtual), g.instance(),
-                    g.name(), g.vendorId()), null);
+                    g.name(), g.vendorId()), null, closers);
             BACnetServer.Builder own = BACnetServer.builder().node(first).diagnosticListener(this::event);
             SecurePort.add(own, ns, OptionalInt.of(g.network()));
             BACnetServer gateway = own.build();
             closers.add(gateway::close);
             startServer(gateway, g.instance());
             servers.put(g.instance(), gateway);
+            starter = (d, x) -> device(identity(BACnetNode.builder().virtualNetwork(virtual), d.instance(), d.name(),
+                    d.vendorId()), d, x, environment, b -> { });
             for (Device d : c.devices()) {
-                device(node(identity(BACnetNode.builder().virtualNetwork(virtual), d.instance(), d.name(),
-                        d.vendorId()), d), d, c, b -> { });
+                starter.start(d, c);
             }
         }
         report(c, ns, first.localAddress());
@@ -182,7 +207,7 @@ public final class Serve implements AutoCloseable {
         }
     }
 
-    private BACnetNode node(BACnetNode.Builder builder, Device d) {
+    private BACnetNode node(BACnetNode.Builder builder, Device d, List<Runnable> closeWith) {
         if (d != null) {
             d.description().ifPresent(builder::description);
             d.location().ifPresent(builder::location);
@@ -193,7 +218,7 @@ public final class Serve implements AutoCloseable {
         } catch (IllegalArgumentException | IllegalStateException e) {
             throw new CliException(ExitCode.USAGE, "the network settings do not agree: " + Text.oneLine(e.getMessage()));
         }
-        closers.add(n::close);
+        closeWith.add(n::close);
         return n;
     }
 
@@ -202,18 +227,38 @@ public final class Serve implements AutoCloseable {
                 .diagnosticListener(this::event).anomalyReports(anomalyReports).callbackExecutor(events);
     }
 
-    /** Builds and starts the server of one device, with its objects, its write rules, its store and its port. */
-    private void device(BACnetNode node, Device d, ServeConfig c, Consumer<BACnetServer.Builder> port)
-            throws HubAbsentException {
-        ServerLimits limits = ServerLimits.builder().maxObjects(d.objects().size() + OWN_OBJECTS)
-                .maxWriteHandlerTime(Writes.HANDLER_TIME).build();
+    /** Builds and starts the node and the server of one device, with its objects, its rules, its store and its port. */
+    private BACnetNode device(BACnetNode.Builder nodeBuilder, Device d, ServeConfig c,
+            Map<String, String> environment, Consumer<BACnetServer.Builder> port) throws HubAbsentException {
+        List<Runnable> closeWith = devices.computeIfAbsent(d.instance(), k -> new ArrayList<>());
+        BACnetNode node = node(nodeBuilder, d, closeWith);
+        ServerLimits limits = ServerLimits.builder().maxObjects(d.objects().size() + OWN_OBJECTS
+                + (c.management().permitted() ? c.management().maxObjects() : 0))
+                .maxFileSize(Limits.SERVE_FILE_BYTES).maxWriteHandlerTime(Writes.HANDLER_TIME).build();
         BACnetServer.Builder builder = BACnetServer.builder().node(node).diagnosticListener(this::event)
-                .limits(limits).writePolicy(writes.policy(d.instance())).writeHandler(writes.handler(d.instance()));
+                .limits(limits).writePolicy(writes.policy(d.instance())).writeHandler(writes.handler(d.instance()))
+                .listElementPolicy(writes.lists(d.instance()))
+                .scheduledWriteListener(w -> writes.scheduled(d.instance(), w)).alarmAcknowledgementPolicy(writes.acknowledgements())
+                .fileWritePolicy(writes.files(d.instance())).objectManagementPolicy(writes.management(d.instance()))
+                .deviceControlPolicy(writes.control()).reinitializeHandler(r -> restart(d.instance()));
+        password(c, environment).ifPresent(p -> {
+            try {
+                builder.deviceControlPassword(p);
+            } finally {
+                Arrays.fill(p, '\0');
+            }
+        });
         c.stateDir().ifPresent(dir -> builder.stateStore(new com.monindo.protocol.bacnet.cli.sim.FileStateStore(dir,
                 d.instance())));
+        d.timeMaster().ifPresent(t -> builder.timeMaster(t.settings()));
         port.accept(builder);
-        BACnetServer server = builder.build();
-        closers.add(server::close);
+        BACnetServer server;
+        try {
+            server = builder.build();
+        } catch (IllegalArgumentException e) { // a recipient that the network cannot reach, or the device itself
+            throw new CliException(ExitCode.USAGE, "device " + d.instance() + ": " + Text.oneLine(e.getMessage()));
+        }
+        closeWith.add(server::close);
         for (LocalObject o : ServedObjects.build(d)) {
             try {
                 server.addObject(o);
@@ -222,8 +267,90 @@ public final class Serve implements AutoCloseable {
                         + Text.oneLine(e.getMessage()));
             }
         }
+        servers.put(d.instance(), server); // first: the schedules write at the start, and their programs need it
         startServer(server, d.instance());
-        servers.put(d.instance(), server);
+        return node;
+    }
+
+    /**
+     * The password of {@code device-control}, read now. The caller clears it.
+     *
+     * @param c the configuration
+     * @param environment the environment of the CLI
+     * @return the password, or empty when the file asks for none
+     * @throws CliException with {@link ExitCode#USAGE} when it cannot be read or is longer than 20 characters
+     */
+    public static Optional<char[]> password(ServeConfig c, Map<String, String> environment) {
+        return c.control().password().map(ref -> Secrets.unattended(ref, environment, "device-control.password",
+                MAX_PASSWORD));
+    }
+
+    /** Restarts one device on another thread, after the server answered the request. */
+    private void restart(int device) {
+        if (closed.get() || !restarting.add(device)) {
+            return;
+        }
+        try {
+            restarts.execute(() -> {
+                try {
+                    startAgain(device);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt(); // serve stops
+                } finally {
+                    restarting.remove(device);
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            restarting.remove(device); // serve stops
+        }
+    }
+
+    /**
+     * Closes the node and the server of a device, then starts them again with the configuration in use: the result is
+     * that of a new start of {@code serve}. A start that fails is tried again, with a longer wait each time.
+     */
+    private void startAgain(int device) throws InterruptedException {
+        Duration wait = Limits.SERVE_HUB_RETRY;
+        out.accept("restart: device " + device + ": a client asked for it");
+        boolean stopped = false;
+        while (true) {
+            synchronized (reloading) {
+                Optional<Device> d = config.device(device);
+                if (closed.get() || d.isEmpty()) {
+                    return;
+                }
+                if (!stopped) {
+                    d.get().objects().forEach(p -> feeds.stop(device, p.id()));
+                    stopped = true;
+                    closeDevice(device);
+                }
+                try {
+                    starter.start(d.get(), config);
+                    d.get().objects().forEach(p -> feeds.start(d.get(), p));
+                    restarted.increment();
+                    out.accept("restart: device " + device + ": done");
+                    return;
+                } catch (HubAbsentException | CliException e) {
+                    closeDevice(device);
+                    out.accept("restart: device " + device + ": " + Text.oneLine(e.getMessage()) + "; next try in "
+                            + Durations.format(wait));
+                }
+            }
+            if (stopping.await(wait.toNanos(), TimeUnit.NANOSECONDS)) {
+                return;
+            }
+            Duration next = wait.multipliedBy(2);
+            wait = next.compareTo(Limits.MAX_SERVE_HUB_RETRY) > 0 ? Limits.MAX_SERVE_HUB_RETRY : next;
+        }
+    }
+
+    /** Closes the server and the node of a device, in this order. The caller holds {@link #reloading}. */
+    private void closeDevice(int device) {
+        servers.remove(device);
+        List<Runnable> c = devices.remove(device);
+        for (int i = c == null ? -1 : c.size() - 1; i >= 0; i--) {
+            c.get(i).run();
+        }
     }
 
     private void event(DiagnosticEvent e) {
@@ -287,6 +414,8 @@ public final class Serve implements AutoCloseable {
             out.accept(describe(d));
         }
         out.accept(writeRules(c, secure));
+        alarmRules(c, secure).ifPresent(out);
+        controlRules(c, secure).forEach(out);
         c.stateDir().ifPresent(dir -> out.accept("state: " + dir.toAbsolutePath()));
     }
 
@@ -295,8 +424,61 @@ public final class Serve implements AutoCloseable {
         long writable = d.objects().stream().filter(Point::writable).count();
         long programs = d.objects().stream().filter(p -> p.onWrite().isPresent()).count();
         long logs = d.objects().stream().filter(Point::trendLog).count();
+        long files = d.objects().stream().filter(Point::file).count();
+        long schedules = d.objects().stream().filter(p -> p.schedule().isPresent()).count();
         return "device " + d.instance() + ": " + d.objects().size() + " objects, " + sources + " sources, " + writable
-                + " writable, " + programs + " on-write programs, " + logs + " trend logs";
+                + " writable, " + programs + " on-write programs, " + logs + " trend logs" + (files == 0 ? "" : ", " + files + " files")
+                + (schedules == 0 ? "" : ", " + schedules + " schedules and calendars") + events(d)
+                + d.timeMaster().map(Serve::time).orElse("");
+    }
+
+    /** Who gets the time, and when. */
+    private static String time(ServeConfig.TimeMasterSpec t) {
+        int n = t.recipients().size() + t.utcRecipients().size();
+        return ", the time to " + n + (n == 1 ? " recipient" : " recipients") + " every " + Durations.format(t.every())
+                + t.align().map(a -> ", aligned at " + a.toMinutes() + "m").orElse("");
+    }
+
+    /** The number of alarms and of event objects, when the device has some. */
+    private static String events(Device d) {
+        long alarms = d.objects().stream().filter(p -> p.event().orElse(null) instanceof EventSpec.Alarm).count();
+        long others = d.objects().stream().filter(p -> p.event().isPresent()).count() - alarms;
+        return alarms + others == 0 ? "" : ", " + alarms + " alarms, " + others + " event objects";
+    }
+
+    /** Who may acknowledge and who may change the recipients, when a device has something for events. */
+    private static Optional<String> alarmRules(ServeConfig c, boolean secure) {
+        if (c.devices().stream().flatMap(d -> d.objects().stream()).noneMatch(p -> p.event().isPresent())) {
+            return Optional.empty();
+        }
+        ServeConfig.AlarmAccess a = c.alarms();
+        return Optional.of("alarms: acknowledged from " + who(secure, a.acknowledgeSecureConnect(),
+                a.acknowledgeFrom()) + "; recipients changed from " + who(secure, a.recipientsSecureConnect(),
+                a.recipientsFrom()));
+    }
+
+    /** Who may create objects and who may control the devices, when the file permits one of them to somebody. */
+    private static List<String> controlRules(ServeConfig c, boolean secure) {
+        List<String> rules = new ArrayList<>();
+        ServeConfig.ObjectManagement m = c.management();
+        if (m.permitted()) {
+            rules.add("objects: created and deleted from " + who(secure, m.secureConnect(), m.from()) + ", at most "
+                    + m.maxObjects() + " in a device");
+        }
+        ServeConfig.DeviceControl d = c.control();
+        if (d.permitted()) {
+            rules.add("device control: disabled and restarted from " + who(secure, d.secureConnect(), d.from())
+                    + (d.password().isPresent() ? ", with the password" : ", without a password"));
+        }
+        return rules;
+    }
+
+    private static String who(boolean secure, boolean hub, List<InetAddress> from) {
+        if (secure) {
+            return hub ? "every node of the BACnet/SC hub" : "nowhere";
+        }
+        return from.isEmpty() ? "nowhere" : from.stream().map(InetAddress::getHostAddress)
+                .collect(Collectors.joining(", "));
     }
 
     private static String writeRules(ServeConfig c, boolean secure) {
@@ -327,7 +509,7 @@ public final class Serve implements AutoCloseable {
     /**
      * Applies a new configuration of the same devices and network: the objects that changed are made again, the
      * others keep their values; the write rules change at once. A change of the gateway, of a device, of the network,
-     * of {@code state-dir} or of {@code limits} needs a restart: the old configuration then stays in use. One reload
+     * of {@code state-dir}, of the password, of {@code object-management} or of {@code limits} needs a restart: the old configuration then stays in use. One reload
      * runs at a time.
      *
      * @param next the new configuration, read and checked
@@ -346,9 +528,16 @@ public final class Serve implements AutoCloseable {
                 return Reload.RESTART_NEEDED;
             }
             List<Change> changes = new ArrayList<>();
+            Map<Writes.Key, byte[]> contents = new LinkedHashMap<>();
             try {
                 for (Device d : next.devices()) {
-                    changes.add(change(now.device(d.instance()).orElseThrow(), d));
+                    BACnetServer server = server(d.instance()).orElseThrow(() -> new CliException(ExitCode.INTERNAL,
+                            "device " + d.instance() + " starts again now; reload later"));
+                    Device old = now.device(d.instance()).orElseThrow();
+                    created(old, d, server);
+                    Change change = change(old, d);
+                    changes.add(change);
+                    contents.putAll(contents(d, change, server));
                 }
             } catch (CliException e) {
                 reloadFailures.increment();
@@ -370,6 +559,7 @@ public final class Serve implements AutoCloseable {
                         added++;
                     }
                 }
+                contents.forEach((key, bytes) -> servers.get(key.device()).setFileContent(key.object(), bytes));
             } catch (IllegalArgumentException | IllegalStateException e) {
                 reloadFailures.increment();
                 out.accept("reload: failed: " + Text.oneLine(e.getMessage()) + "; restart serve");
@@ -377,25 +567,56 @@ public final class Serve implements AutoCloseable {
             } finally {
                 config = next;
                 writes.config(next);
+                feeds.config(next);
                 for (Change c : changes) {
                     c.fresh().forEach(p -> feeds.start(c.device(), p));
                 }
             }
             boolean rules = !now.allowFrom().equals(next.allowFrom())
                     || now.allowSecureConnect() != next.allowSecureConnect();
-            if (removed == 0 && added == 0 && !rules) {
+            boolean access = !now.alarms().equals(next.alarms());
+            boolean control = !controlRules(now, secure).equals(controlRules(next, secure));
+            if (removed == 0 && added == 0 && !rules && !access && !control && contents.isEmpty()) {
                 out.accept("reload: no change");
                 return Reload.UNCHANGED;
             }
             reloads.increment();
             out.accept("reload: done: " + removed + " objects removed or changed, " + added + " objects added or "
-                    + "changed" + (rules ? "; " + writeRules(next, secure) : ""));
+                    + "changed" + (contents.isEmpty() ? "" : ", " + contents.size() + " files read again") + (rules ? "; " + writeRules(next, secure) : "")
+                    + (access ? alarmRules(next, secure).map(r -> "; " + r).orElse("") : "")
+                    + (control ? "; " + (controlRules(next, secure).isEmpty()
+                    ? "objects and device control: refused" : String.join("; ", controlRules(next, secure))) : ""));
             return Reload.DONE;
         }
     }
 
     /** The objects of one device that a reload removes, and those it adds, already built. */
     private record Change(Device device, List<Point> gone, List<Point> fresh, List<LocalObject> built) {
+    }
+
+    /** Refuses a new object of the file that the network created already: the client that made it still uses it. */
+    private static void created(Device old, Device d, BACnetServer server) {
+        Set<ObjectIdentifier> there = Set.copyOf(server.objects());
+        for (Point p : d.objects()) {
+            if (old.object(p.id()).isEmpty() && there.contains(p.id())) {
+                throw new CliException(ExitCode.USAGE, p.where() + ": device " + d.instance() + " has " + p.id()
+                        + " already, created from the network: delete it first, or use another instance");
+            }
+        }
+    }
+
+    /** The files that a client cannot write and whose content changed on the disk, for the objects that stay. */
+    private static Map<Writes.Key, byte[]> contents(Device d, Change change, BACnetServer server) {
+        Map<Writes.Key, byte[]> changed = new LinkedHashMap<>();
+        for (Point p : d.objects()) {
+            if (p.file() && !p.writable() && !change.fresh().contains(p)) {
+                byte[] now = ServedObjects.content(p);
+                if (!Arrays.equals(now, server.fileContent(p.id()))) {
+                    changed.put(new Writes.Key(d.instance(), p.id()), now);
+                }
+            }
+        }
+        return changed;
     }
 
     private static Change change(Device old, Device d) {
@@ -406,16 +627,27 @@ public final class Serve implements AutoCloseable {
                 gone.add(p);
             }
         }
-        List<Point> fresh = new ArrayList<>();
+        // an object gets or loses its priority array with the schedule that writes it
+        old.objects().stream().filter(p -> !gone.contains(p) && p.hasValue() && !p.writable()
+                && ScheduleSpecReader.isTarget(old, p.id()) != ScheduleSpecReader.isTarget(d, p.id()))
+                .forEach(gone::add);
+        Set<ObjectIdentifier> changed = gone.stream().map(Point::id).collect(Collectors.toSet());
+        // an enrollment starts again with the objects that it watches: it must never find one of them missing
+        old.objects().stream().filter(p -> !changed.contains(p.id()) && watchesOneOf(p, changed)).forEach(gone::add);
+        Set<ObjectIdentifier> again = gone.stream().map(Point::id).collect(Collectors.toSet());
+        List<Point> fresh = ServedObjects.ordered(d.objects().stream()
+                .filter(p -> again.contains(p.id()) || old.object(p.id()).isEmpty()).toList());
         List<LocalObject> built = new ArrayList<>();
-        for (Point p : d.objects()) {
-            Optional<Point> q = old.object(p.id());
-            if (q.isEmpty() || !same(p, q.get())) {
-                fresh.add(p);
-                built.add(ServedObjects.build(p));
-            }
+        for (Point p : fresh) {
+            built.add(ServedObjects.build(d, p));
         }
-        return new Change(d, gone, fresh, built);
+        return new Change(d, ServedObjects.ordered(gone).reversed(), fresh, built);
+    }
+
+    private static boolean watchesOneOf(Point p, Set<ObjectIdentifier> objects) {
+        return p.event().orElse(null) instanceof EventSpec.Watch w && (objects.contains(w.object())
+                || w.rule() instanceof EventSpec.Limits l && l.setpoint().filter(objects::contains).isPresent()
+                || w.rule() instanceof EventSpec.Feedback f && objects.contains(f.object()));
     }
 
     /** What changed that a reload cannot apply, or empty. */
@@ -430,7 +662,8 @@ public final class Serve implements AutoCloseable {
             Device a = now.devices().get(i);
             Device b = next.devices().get(i);
             if (a.instance() != b.instance() || !a.name().equals(b.name()) || a.vendorId() != b.vendorId()
-                    || !a.description().equals(b.description()) || !a.location().equals(b.location())) {
+                    || !a.description().equals(b.description()) || !a.location().equals(b.location())
+                    || !a.timeMaster().equals(b.timeMaster())) {
                 return Optional.of("device " + a.instance());
             }
         }
@@ -440,6 +673,13 @@ public final class Serve implements AutoCloseable {
         }
         if (!now.stateDir().equals(next.stateDir())) {
             return Optional.of("state-dir");
+        }
+        if (!now.control().password().equals(next.control().password())) {
+            return Optional.of("device-control.password");
+        }
+        if (now.management().permitted() != next.management().permitted()
+                || now.management().maxObjects() != next.management().maxObjects()) {
+            return Optional.of("object-management"); // the server has a fixed place for the objects
         }
         if (!now.bounds().equals(next.bounds())) {
             return Optional.of("limits");
@@ -451,7 +691,7 @@ public final class Serve implements AutoCloseable {
     static boolean same(Point a, Point b) {
         return a.equals(new Point(b.id(), b.name(), b.description(), b.units(), b.covIncrement(), b.min(), b.max(),
                 b.states(), b.activeText(), b.inactiveText(), b.value(), b.writable(), b.priorities(), b.source(),
-                b.onWrite(), b.log(), a.where()));
+                b.onWrite(), b.log(), b.content(), b.event(), b.schedule(), a.where()));
     }
 
     /** The configuration in use. */
@@ -510,6 +750,8 @@ public final class Serve implements AutoCloseable {
         metric(b, "bacnet_serve_stdin_refused_total", "counter", "The lines refused.", Map.of("", stdin.get(2)));
         metric(b, "bacnet_serve_reloads_total", "counter", "The reloads that changed something.",
                 Map.of("", reloads.sum()));
+        metric(b, "bacnet_serve_restarts_total", "counter", "The restarts of a device that a client asked for.",
+                Map.of("", restarted.sum()));
         metric(b, "bacnet_serve_reload_failures_total", "counter", "The reloads refused or failed.",
                 Map.of("", reloadFailures.sum()));
         return b.toString();
@@ -568,10 +810,13 @@ public final class Serve implements AutoCloseable {
         if (!closed.compareAndSet(false, true)) {
             return;
         }
+        stopping.countDown();
+        restarts.shutdown();
         synchronized (reloading) {
             if (feeds != null) {
                 feeds.close();
             }
+            List.copyOf(devices.keySet()).reversed().forEach(this::closeDevice);
             for (int i = closers.size() - 1; i >= 0; i--) {
                 closers.get(i).run();
             }

@@ -33,7 +33,8 @@ class EnumerationNamesTest {
             Names.Kind.POLARITY, "BACnetPolarity",
             Names.Kind.DEVICE_STATUS, "BACnetDeviceStatus",
             Names.Kind.SERVICES, "BACnetServicesSupported",
-            Names.Kind.BACKUP_STATE, "BACnetBackupState"));
+            Names.Kind.BACKUP_STATE, "BACnetBackupState",
+            Names.Kind.LIFE_SAFETY_OPERATION, "BACnetLifeSafetyOperation"));
 
     @Test
     void theResourceFollowsTheRegistry() throws Exception {

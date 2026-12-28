@@ -2,8 +2,10 @@ package com.monindo.protocol.bacnet.cli.sim;
 
 import com.monindo.protocol.bacnet.BACnetTransportException;
 import com.monindo.protocol.bacnet.BACnetValue;
+import com.monindo.protocol.bacnet.EventType;
 import com.monindo.protocol.bacnet.ObjectIdentifier;
 import com.monindo.protocol.bacnet.ObjectType;
+import com.monindo.protocol.bacnet.PropertyIdentifier;
 import com.monindo.protocol.bacnet.cli.CliException;
 import com.monindo.protocol.bacnet.cli.ExitCode;
 import com.monindo.protocol.bacnet.cli.Network;
@@ -11,6 +13,8 @@ import com.monindo.protocol.bacnet.cli.Threads;
 import com.monindo.protocol.bacnet.cli.config.NetworkSettings;
 import com.monindo.protocol.bacnet.cli.output.EventLines;
 import com.monindo.protocol.bacnet.cli.output.Text;
+import com.monindo.protocol.bacnet.cli.output.Values;
+import com.monindo.protocol.bacnet.cli.resolve.Recipients;
 import com.monindo.protocol.bacnet.node.BACnetNode;
 import com.monindo.protocol.bacnet.node.VirtualNetwork;
 import com.monindo.protocol.bacnet.server.BACnetServer;
@@ -20,16 +24,17 @@ import java.io.UncheckedIOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.OptionalInt;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
@@ -56,6 +61,8 @@ public final class Simulation implements AutoCloseable {
     private final ExecutorService events = Executors.newSingleThreadExecutor(Threads.daemon("bacnet-sim-events"));
     private volatile ScheduledExecutorService scheduler;
     private volatile AnalogSteps steps;
+    /** The objects that a server refused, for the report. */
+    private final List<String> refused = new ArrayList<>();
 
     private Simulation(Consumer<String> out) {
         this.out = out;
@@ -163,21 +170,75 @@ public final class Simulation implements AutoCloseable {
     private BACnetServer device(BACnetNode node, SimDevice d, SimSettings settings,
             Consumer<BACnetServer.Builder> port) {
         BACnetServer.Builder builder = BACnetServer.builder().node(node).diagnosticListener(eventLines::event);
-        if (!settings.allowWrite().isEmpty()) {
-            builder.writePolicy(WritePolicy.fromAddresses(new LinkedHashSet<>(settings.allowWrite())));
+        SimAlarms alarms = settings.alarms();
+        OptionalInt gateway = settings.gateway().map(g -> OptionalInt.of(g.network())).orElseGet(OptionalInt::empty);
+        WritePolicy recipients = from(alarms.recipientsFrom(), gateway);
+        WritePolicy others = from(settings.allowWrite(), gateway);
+        builder.writePolicy(w -> (isRecipients(w.property().property()) ? recipients : others).permits(w));
+        builder.listElementPolicy(c -> (isRecipients(c.property().property()) ? alarms.recipientsFrom()
+                : settings.allowWrite()).permits(c.peer(), gateway));
+        if (!alarms.acknowledgeFrom().isEmpty()) {
+            builder.alarmAcknowledgementPolicy(a -> alarms.acknowledgeFrom().permits(a.peer(), gateway));
+        }
+        Set<ObjectIdentifier> commanded = d.objects().stream().filter(o -> o.eventReporting()
+                .filter(r -> r.eventType().equals(EventType.COMMAND_FAILURE)).isPresent()
+                && !o.identifier().type().equals(ObjectType.EVENT_ENROLLMENT)).map(LocalObject::identifier)
+                .collect(Collectors.toUnmodifiableSet());
+        AtomicReference<BACnetServer> self = new AtomicReference<>();
+        if (!commanded.isEmpty()) {
+            builder.writeListener(w -> {
+                if (commanded.contains(w.object())) {
+                    follow(self.get(), w.object());
+                }
+            });
+            builder.scheduledWriteListener(w -> {
+                if (w.failure().isEmpty() && commanded.contains(w.target().objectIdentifier())) {
+                    follow(self.get(), w.target().objectIdentifier());
+                }
+            });
         }
         settings.stateDir().ifPresent(dir -> builder.stateStore(new FileStateStore(dir, d.instance())));
         port.accept(builder);
         BACnetServer server = builder.build();
         closers.add(server::close);
+        self.set(server);
         try {
-            d.objects().forEach(server::addObject);
+            for (LocalObject o : SimDevice.withClasses(d, alarms)) {
+                add(server, d.instance(), o);
+            }
+            commanded.forEach(o -> follow(server, o));
         } catch (IllegalArgumentException | IllegalStateException e) {
             throw new CliException(ExitCode.INTERNAL, "device " + d.instance() + ": an object is refused: "
                     + Text.oneLine(e.getMessage()));
         }
         startServer(server, d.instance());
         return server;
+    }
+
+    /** Adds an object. An Event Enrollment that the server refuses is left out: its settings are those of a device. */
+    private void add(BACnetServer server, int device, LocalObject o) {
+        try {
+            server.addObject(o);
+        } catch (IllegalArgumentException e) {
+            if (!o.identifier().type().equals(ObjectType.EVENT_ENROLLMENT)) {
+                throw e;
+            }
+            refused.add("device " + device + " " + Values.object(o.identifier()) + ": refused: "
+                    + Text.oneLine(e.getMessage()));
+        }
+    }
+
+    /** The simulated equipment follows each command at once. */
+    private static void follow(BACnetServer server, ObjectIdentifier object) {
+        server.updateFeedbackValue(object, server.presentValue(object));
+    }
+
+    private static WritePolicy from(Requesters who, OptionalInt gateway) {
+        return who.isEmpty() ? WritePolicy.denyAll() : w -> who.permits(w.peer(), gateway);
+    }
+
+    private static boolean isRecipients(PropertyIdentifier p) {
+        return p.equals(PropertyIdentifier.RECIPIENT_LIST) || p.equals(PropertyIdentifier.SUBSCRIBED_RECIPIENTS);
     }
 
     private static void startServer(BACnetServer server, int instance) {
@@ -214,9 +275,21 @@ public final class Simulation implements AutoCloseable {
             out.accept("device " + d.instance() + ": " + d.objects().size() + " objects, " + d.issues().size()
                     + " issues" + (named ? "" : ", no Device row: named \"device " + d.instance() + "\""));
         }
-        out.accept(settings.allowWrite().isEmpty() ? "writes: refused"
-                : "writes: permitted from " + settings.allowWrite().stream().map(InetAddress::getHostAddress)
-                .collect(Collectors.joining(", ")));
+        refused.forEach(r -> out.accept("issue: " + r));
+        out.accept("writes: " + settings.allowWrite().text());
+        long sources = devices.stream().flatMap(d -> d.objects().stream()).filter(o -> o.eventReporting().isPresent())
+                .count();
+        if (sources > 0) {
+            SimAlarms a = settings.alarms();
+            List<String> to = new ArrayList<>(a.sendTo().stream().map(Recipients::text).toList());
+            if (a.keepRecipients()) {
+                to.add("the recipients of the snapshot");
+            }
+            out.accept("alarms: " + sources + (sources == 1 ? " object reports" : " objects report") + " events, sent to "
+                    + (to.isEmpty() ? "nobody" : String.join(", ", to)));
+            out.accept("acknowledgements: " + a.acknowledgeFrom().text() + "; changes of the recipients: "
+                    + a.recipientsFrom().text());
+        }
         settings.stateDir().ifPresent(dir -> out.accept("state: " + dir.toAbsolutePath()));
     }
 
